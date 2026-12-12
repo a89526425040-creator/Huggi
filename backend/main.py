@@ -65,25 +65,24 @@ def list_loras(x_huggi_key: Optional[str] = Header(default=None)):
         if not username:
             raise RuntimeError("Hugging Face did not return the account name")
 
-        models = api.list_models(author=username, limit=100, sort="lastModified", direction=-1)
+        # list_models returns complete owner/repository IDs (for example owner/1).
+        # Do not impose a 100-repository cap: paginate through the account's model library.
+        models = api.list_models(author=username, sort="lastModified", direction=-1)
         results = []
         for model in models:
             try:
                 info = api.model_info(model.id, files_metadata=False)
                 siblings = getattr(info, "siblings", None) or []
                 files = [item.rfilename for item in siblings if getattr(item, "rfilename", None)]
+                # LoRA filenames are not required to contain the word "lora".
+                # The user's Krea2chibi1_16.safetensors is a valid example.
                 weight_files = [
                     name for name in files
                     if name.lower().endswith((".safetensors", ".bin", ".pt", ".ckpt"))
-                    and any(word in name.lower() for word in ("lora", "adapter", "lycoris", "pytorch_lora_weights"))
                 ]
-                tags = [str(tag) for tag in (getattr(info, "tags", None) or [])]
-                tagged_lora = any("lora" in tag.lower() for tag in tags)
-                if not weight_files and not tagged_lora:
-                    continue
                 if not weight_files:
-                    # A tagged repository is shown only when it contains a recognizable weight file.
                     continue
+                tags = [str(tag) for tag in (getattr(info, "tags", None) or [])]
                 results.append({
                     "id": info.id,
                     "name": info.id.split("/", 1)[-1],

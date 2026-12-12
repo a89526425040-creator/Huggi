@@ -128,7 +128,7 @@ function updateLoraCount(){const n=document.querySelectorAll('#loraList .lora-ch
 function getSelectedLoras(){return Array.from(document.querySelectorAll('#loraList .lora-item')).filter(x=>x.querySelector('.lora-check').checked).map(x=>({repo_id:x.dataset.repo,filename:x.dataset.file,weight:Number(x.querySelector('input[type=range]').value)}))}
 
 function toggleAdvanced(){const p=document.getElementById('advancedPanel');p.classList.toggle('open');document.getElementById('arrow').textContent=p.classList.contains('open')?'－':'＋'}
-function showPage(name){if(name==='settings'){const k=agentKey();document.getElementById('agentKey').value=k?'••••••••••••':''}document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));window.scrollTo(0,0)}
+function showPage(name){if(name==='settings'){document.getElementById('agentKey').value=''}document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));window.scrollTo(0,0)}
 function startGeneration(){const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}alert('Интерфейс Huggi готов. Подключение сервиса генерации будет следующим этапом.\n\nТвой запрос сохранён в форме — ничего вводить заново не нужно.')}
 </script>
 </body></html>

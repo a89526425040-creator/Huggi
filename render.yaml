@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: huggi-agent
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: HUGGI_API_KEY
+        generateValue: true
+      - key: HF_LIBRARY_TOKEN
+        sync: false
+      - key: HF_GENERATOR_TOKEN
+        sync: false
+      - key: HF_GENERATOR_SPACE
+        value: https://huggingface.co/spaces/Fappity/Krea-2-Turbo_v2

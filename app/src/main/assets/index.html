@@ -75,23 +75,40 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
  </div>
 
  <div class="card">
-  <div class="labelrow"><span>Формат изображения</span><span class="hint">Соотношение сторон</span></div>
-  <div class="chips" id="ratios"><button class="chip active" data-value="1:1">1:1</button><button class="chip" data-value="3:4">3:4</button><button class="chip" data-value="4:3">4:3</button><button class="chip" data-value="9:16">9:16</button><button class="chip" data-value="16:9">16:9</button></div>
-  <div style="height:16px"></div>
+  <div class="labelrow"><span>Размер изображения</span><span class="hint">Настраивается отдельно</span></div>
   <div class="grid2">
-   <div class="field"><label for="resolution">Разрешение</label><select id="resolution"><option value="512">512 px</option><option value="768" selected>768 px</option><option value="1024">1024 px</option></select></div>
-   <div class="field"><label for="quantity">Количество</label><select id="quantity"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+   <div class="field"><label for="width">Ширина (px)</label><input id="width" type="number" min="512" max="1536" step="64" value="1024"></div>
+   <div class="field"><label for="height">Высота (px)</label><input id="height" type="number" min="512" max="1536" step="64" value="1024"></div>
   </div>
+  <div class="hint" style="margin-top:8px">Диапазон 512–1536 px. Значения должны быть кратны 64.</div>
  </div>
  <div class="card">
   <button class="advanced" onclick="toggleAdvanced()"><span>Дополнительные параметры</span><span id="arrow">＋</span></button>
   <div id="advancedPanel">
    <div class="field" style="margin-bottom:13px"><label for="negative">Negative prompt — чего избегать</label><textarea id="negative" style="min-height:76px" placeholder="Отдельный negative prompt пока не поддерживается выбранным Space."></textarea><div class="hint">Krea 2 не предоставляет отдельное поле negative prompt в API, поэтому это поле пока не отправляется.</div></div>
-   <div class="grid2">
-    <div class="field"><label for="steps">Шаги генерации</label><input id="steps" type="number" min="4" max="40" value="25"></div>
-    <div class="field"><label for="guidance">Точность запроса</label><input id="guidance" type="number" min="1" max="5" step=".5" value="5"></div>
+   <div class="field">
+    <label for="steps">Steps — количество шагов: <strong id="stepsValue">8</strong></label>
+    <input id="steps" type="range" min="4" max="40" step="1" value="8" oninput="document.getElementById('stepsValue').textContent=this.value">
    </div>
-   <div class="field" style="margin-top:13px"><label for="seed">Seed (необязательно)</label><input id="seed" type="number" placeholder="Случайное значение"></div>
+   <div class="field" style="margin-top:14px">
+    <label for="guidance">CFG — сила следования запросу: <strong id="cfgValue">1.0</strong></label>
+    <input id="guidance" type="range" min="1" max="5" step="0.1" value="1" oninput="document.getElementById('cfgValue').textContent=Number(this.value).toFixed(1)">
+   </div>
+   <div class="grid2" style="margin-top:14px">
+    <div class="field"><label for="sampler">Sampler</label><select id="sampler">
+     <option value="euler" selected>euler</option><option value="euler_ancestral">euler_ancestral</option><option value="euler_a">euler_a</option><option value="dpmpp_2m">dpmpp_2m</option><option value="dpmpp_2m_sde">dpmpp_2m_sde</option><option value="dpmpp_sde">dpmpp_sde</option><option value="heun">heun</option><option value="lms">lms</option>
+    </select></div>
+    <div class="field"><label for="scheduler">Scheduler</label><select id="scheduler">
+     <option value="beta" selected>beta</option><option value="normal">normal</option><option value="karras">karras</option><option value="exponential">exponential</option><option value="sgm_uniform">sgm_uniform</option><option value="simple">simple</option>
+    </select></div>
+   </div>
+   <div class="field" style="margin-top:14px"><label for="seed">Seed</label><input id="seed" type="number" min="0" max="4294967295" step="1" value="2"></div>
+   <label style="display:flex;align-items:center;gap:9px;margin-top:10px"><input id="randomizeSeed" type="checkbox"> Случайный seed при каждой генерации</label>
+   <div class="field" style="margin-top:14px">
+    <label for="genBudget">GPU budget: <strong id="budgetValue">0 — автоматически</strong></label>
+    <input id="genBudget" type="range" min="0" max="300" step="10" value="0" oninput="document.getElementById('budgetValue').textContent=this.value==='0'?'0 — автоматически':this.value+' сек.'">
+    <div class="hint">0 — Space автоматически рассчитывает время GPU. Увеличение бюджета может помочь при больших изображениях и числе шагов.</div>
+   </div>
   </div>
  </div>
  <button class="primary" onclick="startGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
@@ -110,7 +127,7 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
 const promptBox=document.getElementById('prompt');
 promptBox.addEventListener('input',()=>document.getElementById('count').textContent=promptBox.value.length);
 function chips(id){document.querySelectorAll('#'+id+' .chip').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#'+id+' .chip').forEach(x=>x.classList.remove('active'));b.classList.add('active')}))}
-chips('styles');chips('ratios');
+chips('styles');
 
 const AGENT_URL='https://huggi-agent.onrender.com';
 let loraData=[];
@@ -133,6 +150,6 @@ function showPage(name){if(name==='settings'){document.getElementById('agentKey'
 let generatedImages=[];
 function renderGallery(){const root=document.getElementById('galleryResults');if(!generatedImages.length){root.innerHTML='<div class="empty"><div class="big">▧</div><strong>Пока здесь пусто</strong><p>Создай первое изображение — оно появится здесь.</p></div>';return}root.innerHTML=generatedImages.map((item,i)=>'<div class="card"><img src="'+item.data_url+'" alt="Созданное изображение '+(i+1)+'" style="display:block;width:100%;height:auto;border-radius:12px"><div class="hint" style="margin-top:8px">Изображение '+(i+1)+'</div><button class="chip" style="margin-top:8px" onclick="downloadGenerated('+i+')">Сохранить изображение</button></div>').join('')}
 function downloadGenerated(i){const item=generatedImages[i];if(!item)return;const a=document.createElement('a');a.href=item.data_url;a.download=item.name||('huggi-'+(i+1)+'.png');document.body.appendChild(a);a.click();a.remove()}
-async function startGeneration(){const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}const button=document.querySelector('.primary'),status=document.getElementById('generationStatus');const ratio=document.querySelector('#ratios .chip.active')?.dataset.value||'1:1';const seedText=document.getElementById('seed').value.trim();const body={prompt:p,ratio,resolution:Number(document.getElementById('resolution').value),quantity:Number(document.getElementById('quantity').value),steps:Math.max(4,Math.min(40,Number(document.getElementById('steps').value)||25)),guidance:Math.max(1,Math.min(5,Number(document.getElementById('guidance').value)||5)),seed:seedText===''?null:Number(seedText),loras:getSelectedLoras()};button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';status.innerHTML='<span>Отправляем запрос в Krea 2. Не закрывай приложение: генерация может занять несколько минут.</span>';try{const result=await apiFetch('/api/generate','POST',body);if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');generatedImages=result.images.concat(generatedImages).slice(0,20);renderGallery();status.innerHTML='<span>Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».</span>';showPage('gallery')}catch(e){status.innerHTML='<span>Ошибка: '+escapeHtml(e.message)+'</span>';alert('Не удалось создать изображение: '+e.message)}finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}}
+async function startGeneration(){const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}const button=document.querySelector('.primary'),status=document.getElementById('generationStatus');const width=Number(document.getElementById('width').value),height=Number(document.getElementById('height').value);if(!Number.isInteger(width)||!Number.isInteger(height)||width<512||width>1536||height<512||height>1536||width%64!==0||height%64!==0){alert('Ширина и высота должны быть от 512 до 1536 px и кратны 64.');return}const seedText=document.getElementById('seed').value.trim();const randomizeSeed=document.getElementById('randomizeSeed').checked;const body={prompt:p,width,height,steps:Number(document.getElementById('steps').value),guidance:Number(document.getElementById('guidance').value),sampler:document.getElementById('sampler').value,scheduler:document.getElementById('scheduler').value,seed:seedText===''?2:Number(seedText),randomize_seed:randomizeSeed,gen_budget:Number(document.getElementById('genBudget').value),loras:getSelectedLoras()};button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';status.innerHTML='<span>Отправляем запрос в Krea 2. Не закрывай приложение: генерация может занять несколько минут.</span>';try{const result=await apiFetch('/api/generate','POST',body);if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');generatedImages=result.images.concat(generatedImages).slice(0,20);renderGallery();status.innerHTML='<span>Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».</span>';showPage('gallery')}catch(e){status.innerHTML='<span>Ошибка: '+escapeHtml(e.message)+'</span>';alert('Не удалось создать изображение: '+e.message)}finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}}
 </script>
 </body></html>

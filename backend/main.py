@@ -47,6 +47,19 @@ def _ensure_accounts_table():
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS generator_accounts_label_uq ON generator_accounts (lower(label))")
 
 
+def _get_generator_token():
+    """Use the first authorized vault account; keep legacy env fallback during migration."""
+    _ensure_accounts_table()
+    with _accounts_db_connection() as conn:
+        row = conn.execute(
+            "SELECT token_ciphertext FROM generator_accounts ORDER BY id LIMIT 1"
+        ).fetchone()
+    if row:
+        return _token_cipher().decrypt(row["token_ciphertext"].encode("ascii")).decode("utf-8")
+    # Backward compatibility only when no vault account has been added.
+    return os.getenv("HF_GENERATOR_TOKEN")
+
+
 
 
 app = FastAPI(
@@ -89,7 +102,7 @@ def space_schema():
     import urllib.error
     import urllib.request
 
-    token = os.getenv("HF_GENERATOR_TOKEN")
+    token = _get_generator_token()
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
 
@@ -163,7 +176,7 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
     import uuid
 
     require_app_key(x_huggi_key)
-    token = os.getenv("HF_GENERATOR_TOKEN")
+    token = _get_generator_token()
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
 
@@ -351,7 +364,7 @@ def agent_status():
     return {
         "agent": "ready" if os.getenv("HUGGI_API_KEY") else "setup_required",
         "library_account_configured": bool(os.getenv("HF_LIBRARY_TOKEN")),
-        "generator_account_configured": bool(os.getenv("HF_GENERATOR_TOKEN")),
+        "generator_account_configured": bool(_get_generator_token()),
         "generator_space_configured": bool(os.getenv("HF_GENERATOR_SPACE")),
     }
 

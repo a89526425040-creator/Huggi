@@ -46,11 +46,6 @@ def _ensure_accounts_table():
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS generator_accounts_label_uq ON generator_accounts (lower(label))")
 
 
-@app.on_event("startup")
-def initialize_generator_account_vault():
-    # Keep the existing service available if the optional vault is not configured yet.
-    if os.getenv("DATABASE_URL") and os.getenv("HUGGI_TOKEN_ENCRYPTION_KEY"):
-        _ensure_accounts_table()
 
 
 app = FastAPI(

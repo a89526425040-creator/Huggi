@@ -147,6 +147,8 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
     if payload.gen_budget < 0 or payload.gen_budget > 300 or payload.gen_budget % 10:
         raise HTTPException(status_code=400, detail="GPU budget должен быть от 0 до 300 с шагом 10")
     width, height = int(payload.width), int(payload.height)
+    if payload.seed is not None and not 0 <= int(payload.seed) <= 4294967295:
+        raise HTTPException(status_code=400, detail="Seed должен быть от 0 до 4294967295")
     seed = int(payload.seed) if payload.seed is not None else 2
     randomize = bool(payload.randomize_seed) or payload.seed is None
 

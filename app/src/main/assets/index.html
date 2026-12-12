@@ -86,10 +86,10 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
  <div class="card">
   <button class="advanced" onclick="toggleAdvanced()"><span>Дополнительные параметры</span><span id="arrow">＋</span></button>
   <div id="advancedPanel">
-   <div class="field" style="margin-bottom:13px"><label for="negative">Negative prompt — чего избегать</label><textarea id="negative" style="min-height:76px" placeholder="Например: размытость, лишние пальцы, водяные знаки..."></textarea></div>
+   <div class="field" style="margin-bottom:13px"><label for="negative">Negative prompt — чего избегать</label><textarea id="negative" style="min-height:76px" placeholder="Отдельный negative prompt пока не поддерживается выбранным Space."></textarea><div class="hint">Krea 2 не предоставляет отдельное поле negative prompt в API, поэтому это поле пока не отправляется.</div></div>
    <div class="grid2">
-    <div class="field"><label for="steps">Шаги генерации</label><input id="steps" type="number" min="1" max="60" value="25"></div>
-    <div class="field"><label for="guidance">Точность запроса</label><input id="guidance" type="number" min="1" max="20" step=".5" value="7"></div>
+    <div class="field"><label for="steps">Шаги генерации</label><input id="steps" type="number" min="4" max="40" value="25"></div>
+    <div class="field"><label for="guidance">Точность запроса</label><input id="guidance" type="number" min="1" max="5" step=".5" value="5"></div>
    </div>
    <div class="field" style="margin-top:13px"><label for="seed">Seed (необязательно)</label><input id="seed" type="number" placeholder="Случайное значение"></div>
   </div>

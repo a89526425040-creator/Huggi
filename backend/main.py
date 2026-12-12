@@ -140,7 +140,7 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         raise HTTPException(status_code=400, detail="Неподдерживаемый формат изображения")
     resolution = max(512, min(2048, int(payload.resolution)))
     rw, rh = ratios[payload.ratio]
-    scale = resolution / max(rw, rh)
+    scale = max(resolution / max(rw, rh), 512 / min(rw, rh))
     width = max(512, min(2048, int(round(rw * scale / 64) * 64)))
     height = max(512, min(2048, int(round(rh * scale / 64) * 64)))
     seed = int(payload.seed) if payload.seed is not None else 2

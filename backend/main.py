@@ -7,6 +7,52 @@ from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from huggingface_hub import HfApi, hf_hub_url
 
+# Generator-account vault: credentials are encrypted at rest in Render PostgreSQL.
+# This vault does not rotate accounts to evade exhausted free-tier quotas.
+def _accounts_db_connection():
+    import psycopg
+    from psycopg.rows import dict_row
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+    if database_url.startswith("postgres://"):
+        database_url = "postgresql://" + database_url[len("postgres://"):]
+    return psycopg.connect(database_url, row_factory=dict_row)
+
+
+def _token_cipher():
+    from cryptography.fernet import Fernet, InvalidToken
+    key = os.getenv("HUGGI_TOKEN_ENCRYPTION_KEY")
+    if not key:
+        raise HTTPException(status_code=503, detail="HUGGI_TOKEN_ENCRYPTION_KEY is not configured")
+    try:
+        return Fernet(key.encode("ascii"))
+    except Exception:
+        raise HTTPException(status_code=503, detail="HUGGI_TOKEN_ENCRYPTION_KEY is invalid")
+
+
+def _ensure_accounts_table():
+    with _accounts_db_connection() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS generator_accounts (
+                id BIGSERIAL PRIMARY KEY,
+                label TEXT NOT NULL,
+                hf_username TEXT NOT NULL,
+                token_ciphertext TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS generator_accounts_label_uq ON generator_accounts (lower(label))")
+
+
+@app.on_event("startup")
+def initialize_generator_account_vault():
+    # Keep the existing service available if the optional vault is not configured yet.
+    if os.getenv("DATABASE_URL") and os.getenv("HUGGI_TOKEN_ENCRYPTION_KEY"):
+        _ensure_accounts_table()
+
+
 app = FastAPI(
     title="Huggi Agent API",
     version="0.2.0",
@@ -415,3 +461,103 @@ def resolve_lora_link(payload: LoraLinkRequest, x_huggi_key: Optional[str] = Hea
         raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Не удалось проверить LoRA в Hugging Face ({type(exc).__name__})")
+
+
+
+class GeneratorAccountCreate(BaseModel):
+    label: str
+    token: str
+
+
+@app.post("/api/admin/generator-accounts")
+def add_generator_account(payload: GeneratorAccountCreate, x_huggi_key: Optional[str] = Header(default=None)):
+    """Validate and store an authorized HF token encrypted in PostgreSQL."""
+    require_app_key(x_huggi_key)
+    label = payload.label.strip()
+    token = payload.token.strip()
+    if not label or len(label) > 80:
+        raise HTTPException(status_code=400, detail="Название должно содержать от 1 до 80 символов")
+    if not token or len(token) > 4096:
+        raise HTTPException(status_code=400, detail="Некорректный HF token")
+    try:
+        identity = HfApi(token=token).whoami()
+        username = identity.get("name")
+        if not username:
+            raise RuntimeError("Hugging Face did not return an account name")
+        encrypted = _token_cipher().encrypt(token.encode("utf-8")).decode("ascii")
+        _ensure_accounts_table()
+        with _accounts_db_connection() as conn:
+            row = conn.execute(
+                """INSERT INTO generator_accounts (label, hf_username, token_ciphertext)
+                   VALUES (%s, %s, %s)
+                   RETURNING id, label, hf_username, created_at""",
+                (label, username, encrypted),
+            ).fetchone()
+        return {"ok": True, "account": row}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        message = str(exc)
+        if "unique" in message.lower() or "duplicate" in message.lower():
+            raise HTTPException(status_code=409, detail="Аккаунт с таким названием уже существует") from None
+        raise HTTPException(status_code=400, detail=f"Не удалось проверить или сохранить HF token ({type(exc).__name__})") from None
+
+
+@app.get("/api/admin/generator-accounts")
+def list_generator_accounts(x_huggi_key: Optional[str] = Header(default=None)):
+    """List stored accounts without ever returning their tokens."""
+    require_app_key(x_huggi_key)
+    try:
+        _ensure_accounts_table()
+        with _accounts_db_connection() as conn:
+            rows = conn.execute(
+                """SELECT id, label, hf_username, created_at, updated_at
+                   FROM generator_accounts ORDER BY id"""
+            ).fetchall()
+        return {"ok": True, "count": len(rows), "accounts": rows}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Не удалось прочитать базу аккаунтов ({type(exc).__name__})") from None
+
+
+@app.delete("/api/admin/generator-accounts/{account_id}")
+def delete_generator_account(account_id: int, x_huggi_key: Optional[str] = Header(default=None)):
+    """Delete one stored account and its encrypted token."""
+    require_app_key(x_huggi_key)
+    try:
+        _ensure_accounts_table()
+        with _accounts_db_connection() as conn:
+            row = conn.execute(
+                "DELETE FROM generator_accounts WHERE id = %s RETURNING id",
+                (account_id,),
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Аккаунт не найден")
+        return {"ok": True, "deleted_id": account_id}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Не удалось удалить аккаунт ({type(exc).__name__})") from None
+
+
+@app.post("/api/admin/generator-accounts/{account_id}/check")
+def check_generator_account(account_id: int, x_huggi_key: Optional[str] = Header(default=None)):
+    """Check that a stored authorized token still authenticates; do not expose it."""
+    require_app_key(x_huggi_key)
+    try:
+        _ensure_accounts_table()
+        with _accounts_db_connection() as conn:
+            row = conn.execute(
+                "SELECT token_ciphertext FROM generator_accounts WHERE id = %s",
+                (account_id,),
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Аккаунт не найден")
+        token = _token_cipher().decrypt(row["token_ciphertext"].encode("ascii")).decode("utf-8")
+        identity = HfApi(token=token).whoami()
+        return {"ok": True, "account_id": account_id, "hf_username": identity.get("name"), "authenticated": True}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Проверка аккаунта не прошла ({type(exc).__name__})") from None

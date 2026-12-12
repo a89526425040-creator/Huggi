@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131c">
+<title>Huggi</title>
+<style>
+:root{color-scheme:dark;--bg:#10131c;--panel:#191e2b;--panel2:#222a3b;--muted:#9ba5ba;--text:#f7f8fc;--accent:#8064ff;--accent2:#a18cff;--line:#2b3345}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -10%,#29234d 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+.app{max-width:620px;margin:0 auto;padding:env(safe-area-inset-top) 18px calc(92px + env(safe-area-inset-bottom))}
+header{height:68px;display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:11px;font-size:23px;font-weight:800;letter-spacing:-.7px}.logo{width:38px;height:38px;border-radius:13px;background:linear-gradient(145deg,#a18cff,#6946e8);display:grid;place-items:center;box-shadow:0 6px 24px #7658ff55}.logo svg{width:22px}
+.iconbtn{width:40px;height:40px;border:1px solid var(--line);border-radius:13px;background:#1a2030;color:#dce0ec;display:grid;place-items:center}
+h1{font-size:29px;line-height:1.13;letter-spacing:-1px;margin:22px 0 7px} .sub{color:var(--muted);margin:0 0 22px}
+.card{background:linear-gradient(155deg,#1b2130,#171c28);border:1px solid #2b3345;border-radius:20px;padding:17px;margin:14px 0;box-shadow:0 12px 35px #0002}
+.labelrow{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-weight:700}.hint{font-size:12px;color:var(--muted);font-weight:500}
+textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width:100%;min-height:132px;resize:vertical;border:1px solid #333d52;border-radius:14px;background:#111723;padding:14px;line-height:1.5}textarea::placeholder,input::placeholder{color:#778198}
+.counter{text-align:right;color:#7f8aa2;font-size:11px;margin-top:5px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{border:1px solid #384158;background:#20283a;color:#cbd2e2;padding:9px 13px;border-radius:12px;font-size:13px}.chip.active{background:#382c70;border-color:#927bff;color:white;box-shadow:inset 0 0 0 1px #927bff55}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field label{display:block;color:#aab3c6;font-size:12px;margin:0 0 7px}.field select,.field input{width:100%;height:44px;background:#111723;border:1px solid #333d52;border-radius:12px;padding:0 11px}
+.primary{width:100%;height:54px;border:0;border-radius:16px;background:linear-gradient(100deg,#7657f6,#987bff);color:white;font-size:15px;font-weight:800;letter-spacing:.1px;box-shadow:0 10px 26px #795cff45;display:flex;align-items:center;justify-content:center;gap:9px}
+.advanced{width:100%;border:0;background:transparent;color:#c5cbe0;padding:7px 0;display:flex;align-items:center;justify-content:space-between;font:600 14px system-ui}
+#advancedPanel{display:none;padding-top:13px}#advancedPanel.open{display:block}
+.note{display:flex;gap:10px;align-items:flex-start;color:#9da8bd;font-size:12px;margin:14px 3px 0}.note svg{flex:none;margin-top:1px;color:#a18cff}
+.page{display:none}.page.active{display:block}
+.nav{position:fixed;bottom:0;left:0;right:0;padding:10px 18px calc(10px + env(safe-area-inset-bottom));background:#131824ee;backdrop-filter:blur(18px);border-top:1px solid #293144;display:flex;justify-content:center;z-index:5}.navinner{width:min(580px,100%);display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.nav button{background:transparent;border:0;color:#8792a9;padding:7px 0 3px;font:12px system-ui;display:grid;justify-items:center;gap:4px}.nav button.active{color:#b7a8ff}.nav svg{width:21px;height:21px}
+.empty{border:1px dashed #3b455d;border-radius:18px;padding:30px 18px;text-align:center;color:#9ba5ba}.empty .big{font-size:34px;margin-bottom:9px}.sectiontitle{font-size:24px;margin:24px 0 5px;letter-spacing:-.6px}.settingsrow{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}.settingsrow:last-child{border:0}.settingsrow small{display:block;color:var(--muted);margin-top:2px}
+@media(min-width:520px){.app{padding-left:24px;padding-right:24px}h1{font-size:34px}}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+ <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg></div>Huggi</div>
+ <button class="iconbtn" aria-label="Настройки" onclick="showPage('settings')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg></button>
+</header>
+<main>
+<section class="page active" id="home">
+ <h1>Создай свою идею</h1><p class="sub">Опиши изображение — Huggi подготовит его к генерации.</p>
+ <div class="card">
+  <div class="labelrow"><span>Твой запрос</span><span class="hint">Prompt</span></div>
+  <textarea id="prompt" maxlength="2000" placeholder="Например: уютная кофейня в Париже после дождя, кинематографичный свет, фотореализм..."></textarea>
+  <div class="counter"><span id="count">0</span> / 2000</div>
+ </div>
+ <div class="card">
+  <div class="labelrow"><span>Стиль</span><span class="hint">Выбери настроение</span></div>
+  <div class="chips" id="styles">
+   <button class="chip active" data-value="Без стиля">Без стиля</button><button class="chip" data-value="Фотореализм">Фотореализм</button><button class="chip" data-value="Аниме">Аниме</button><button class="chip" data-value="3D">3D</button><button class="chip" data-value="Иллюстрация">Иллюстрация</button><button class="chip" data-value="Кинематографичный">Кино</button>
+  </div>
+ </div>
+ <div class="card">
+  <div class="labelrow"><span>Формат изображения</span><span class="hint">Соотношение сторон</span></div>
+  <div class="chips" id="ratios"><button class="chip active" data-value="1:1">1:1</button><button class="chip" data-value="3:4">3:4</button><button class="chip" data-value="4:3">4:3</button><button class="chip" data-value="9:16">9:16</button><button class="chip" data-value="16:9">16:9</button></div>
+  <div style="height:16px"></div>
+  <div class="grid2">
+   <div class="field"><label for="resolution">Разрешение</label><select id="resolution"><option value="512">512 px</option><option value="768" selected>768 px</option><option value="1024">1024 px</option></select></div>
+   <div class="field"><label for="quantity">Количество</label><select id="quantity"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+  </div>
+ </div>
+ <div class="card">
+  <button class="advanced" onclick="toggleAdvanced()"><span>Дополнительные параметры</span><span id="arrow">＋</span></button>
+  <div id="advancedPanel">
+   <div class="field" style="margin-bottom:13px"><label for="negative">Negative prompt — чего избегать</label><textarea id="negative" style="min-height:76px" placeholder="Например: размытость, лишние пальцы, водяные знаки..."></textarea></div>
+   <div class="grid2">
+    <div class="field"><label for="steps">Шаги генерации</label><input id="steps" type="number" min="1" max="60" value="25"></div>
+    <div class="field"><label for="guidance">Точность запроса</label><input id="guidance" type="number" min="1" max="20" step=".5" value="7"></div>
+   </div>
+   <div class="field" style="margin-top:13px"><label for="seed">Seed (необязательно)</label><input id="seed" type="number" placeholder="Случайное значение"></div>
+  </div>
+ </div>
+ <button class="primary" onclick="startGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
+ <div class="note"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>Пока это первый этап приложения: интерфейс и параметры готовы к подключению генерации на следующем этапе.</span></div>
+</section>
+<section class="page" id="gallery"><h2 class="sectiontitle">Галерея</h2><p class="sub">Твои созданные изображения будут собираться здесь.</p><div class="empty"><div class="big">▧</div><strong>Пока здесь пусто</strong><p>Когда подключим генерацию, готовые изображения появятся в галерее.</p></div></section>
+<section class="page" id="settings"><h2 class="sectiontitle">Настройки</h2><p class="sub">Настрой приложение под себя.</p><div class="card"><div class="settingsrow"><div><strong>Язык приложения</strong><small>Язык интерфейса</small></div><span>Русский　⌄</span></div><div class="settingsrow"><div><strong>Тема</strong><small>Оформление приложения</small></div><span>Тёмная</span></div><div class="settingsrow"><div><strong>Версия</strong><small>Текущая версия Huggi</small></div><span>1.0.0</span></div></div></section>
+</main>
+</div>
+<nav class="nav"><div class="navinner">
+<button class="active" data-page="home" onclick="showPage('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1Z"/></svg>Создать</button>
+<button data-page="gallery" onclick="showPage('gallery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>Галерея</button>
+<button data-page="settings" onclick="showPage('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg>Настройки</button>
+</div></nav>
+<script>
+const promptBox=document.getElementById('prompt');
+promptBox.addEventListener('input',()=>document.getElementById('count').textContent=promptBox.value.length);
+function chips(id){document.querySelectorAll('#'+id+' .chip').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#'+id+' .chip').forEach(x=>x.classList.remove('active'));b.classList.add('active')}))}
+chips('styles');chips('ratios');
+function toggleAdvanced(){const p=document.getElementById('advancedPanel');p.classList.toggle('open');document.getElementById('arrow').textContent=p.classList.contains('open')?'－':'＋'}
+function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));window.scrollTo(0,0)}
+function startGeneration(){const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}alert('Интерфейс Huggi готов. Подключение сервиса генерации будет следующим этапом.\n\nТвой запрос сохранён в форме — ничего вводить заново не нужно.')}
+</script>
+</body></html>

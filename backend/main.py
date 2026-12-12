@@ -97,12 +97,15 @@ def space_schema():
 
 class GenerateRequest(BaseModel):
     prompt: str
-    ratio: str = "1:1"
-    resolution: int = 768
-    quantity: int = 1
-    steps: int = 25
-    guidance: float = 5.0
-    seed: Optional[int] = None
+    width: int = 1024
+    height: int = 1024
+    steps: int = 8
+    guidance: float = 1.0
+    sampler: str = "euler"
+    scheduler: str = "beta"
+    seed: Optional[int] = 2
+    randomize_seed: bool = False
+    gen_budget: int = 0
     loras: list[dict] = []
 
 
@@ -127,24 +130,25 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         raise HTTPException(status_code=400, detail="Введите описание изображения")
     if len(prompt) > 2000:
         raise HTTPException(status_code=400, detail="Промпт слишком длинный")
-    if payload.quantity < 1 or payload.quantity > 4:
-        raise HTTPException(status_code=400, detail="Количество изображений должно быть от 1 до 4")
     if payload.steps < 4 or payload.steps > 40:
-        raise HTTPException(status_code=400, detail="Количество шагов должно быть от 4 до 40")
-
-    ratios = {
-        "1:1": (1, 1), "3:4": (3, 4), "4:3": (4, 3),
-        "9:16": (9, 16), "16:9": (16, 9),
-    }
-    if payload.ratio not in ratios:
-        raise HTTPException(status_code=400, detail="Неподдерживаемый формат изображения")
-    resolution = max(512, min(2048, int(payload.resolution)))
-    rw, rh = ratios[payload.ratio]
-    scale = max(resolution / max(rw, rh), 512 / min(rw, rh))
-    width = max(512, min(2048, int(round(rw * scale / 64) * 64)))
-    height = max(512, min(2048, int(round(rh * scale / 64) * 64)))
+        raise HTTPException(status_code=400, detail="Steps должен быть от 4 до 40")
+    if not 512 <= payload.width <= 1536 or not 512 <= payload.height <= 1536:
+        raise HTTPException(status_code=400, detail="Ширина и высота должны быть от 512 до 1536 px")
+    if payload.width % 64 or payload.height % 64:
+        raise HTTPException(status_code=400, detail="Ширина и высота должны быть кратны 64 px")
+    if not 1.0 <= float(payload.guidance) <= 5.0:
+        raise HTTPException(status_code=400, detail="CFG должен быть от 1.0 до 5.0")
+    samplers = {"euler", "euler_ancestral", "euler_a", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_sde", "heun", "lms"}
+    schedulers = {"beta", "normal", "karras", "exponential", "sgm_uniform", "simple"}
+    if payload.sampler not in samplers:
+        raise HTTPException(status_code=400, detail="Неподдерживаемый sampler")
+    if payload.scheduler not in schedulers:
+        raise HTTPException(status_code=400, detail="Неподдерживаемый scheduler")
+    if payload.gen_budget < 0 or payload.gen_budget > 300 or payload.gen_budget % 10:
+        raise HTTPException(status_code=400, detail="GPU budget должен быть от 0 до 300 с шагом 10")
+    width, height = int(payload.width), int(payload.height)
     seed = int(payload.seed) if payload.seed is not None else 2
-    randomize = payload.seed is None
+    randomize = bool(payload.randomize_seed) or payload.seed is None
 
     lora_rows = []
     for item in payload.loras[:20]:
@@ -175,21 +179,19 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         1.0,                                  # 9 primary reference strength
         1.0,                                  # 10 second reference strength
         payload.steps,                       # 11 steps
-        max(1.0, min(5.0, float(payload.guidance))), # 12 CFG
-        "euler",                              # 13 sampler
-        "beta",                               # 14 scheduler
+        float(payload.guidance),             # 12 CFG
+        payload.sampler,                     # 13 sampler
+        payload.scheduler,                   # 14 scheduler
         seed,                                 # 15 seed
         randomize,                            # 16 randomize seed
-        0,                                    # 17 GPU budget (automatic)
+        payload.gen_budget,                   # 17 GPU budget (0 = automatic)
         "pornmasterKrea2_v2TurboInt8.safetensors", # 18 base checkpoint
         "",                                   # 19 custom base repo
         "",                                   # 20 custom base filename
         "",                                   # 21 custom base revision
         {"headers": ["repo_id", "filename", "revision", "weight"], "data": lora_rows, "metadata": None}, # 22 custom LoRAs
-        payload.quantity,                     # 23 images per run
-        [],                                   # 24 output gallery state
     ]
-    data.extend([0.0] * 18)                   # 25..42 catalog LoRA sliders
+    data.extend([0.0] * 20)                   # 23..42 catalog LoRA sliders
 
     base = "https://fappity-krea-2-turbo-v2.hf.space"
     headers = {

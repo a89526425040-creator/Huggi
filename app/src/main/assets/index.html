@@ -27,6 +27,18 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
 .nav{position:fixed;bottom:0;left:0;right:0;padding:10px 18px calc(10px + env(safe-area-inset-bottom));background:#131824ee;backdrop-filter:blur(18px);border-top:1px solid #293144;display:flex;justify-content:center;z-index:5}.navinner{width:min(580px,100%);display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.nav button{background:transparent;border:0;color:#8792a9;padding:7px 0 3px;font:12px system-ui;display:grid;justify-items:center;gap:4px}.nav button.active{color:#b7a8ff}.nav svg{width:21px;height:21px}
 .empty{border:1px dashed #3b455d;border-radius:18px;padding:30px 18px;text-align:center;color:#9ba5ba}.empty .big{font-size:34px;margin-bottom:9px}.sectiontitle{font-size:24px;margin:24px 0 5px;letter-spacing:-.6px}.settingsrow{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}.settingsrow:last-child{border:0}.settingsrow small{display:block;color:var(--muted);margin-top:2px}
 @media(min-width:520px){.app{padding-left:24px;padding-right:24px}h1{font-size:34px}}
+
+.lora-head{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;border:0;background:transparent;color:var(--text);padding:0;text-align:left;font:700 15px system-ui}
+.lora-head .left{display:flex;align-items:center;gap:10px}.lora-count{font-size:11px;color:#c7baff;background:#382c70;border:1px solid #6650bd;border-radius:20px;padding:4px 8px}
+.lora-panel{display:none;margin-top:14px}.lora-panel.open{display:block}
+.lora-info{font-size:12px;color:var(--muted);margin:0 0 12px}
+.lora-item{background:#111723;border:1px solid #333d52;border-radius:14px;padding:12px;margin:9px 0}
+.lora-top{display:flex;align-items:center;gap:10px}.lora-check{width:19px;height:19px;accent-color:#927bff;flex:none}
+.lora-name{font-weight:700;font-size:13px;flex:1}.lora-tag{font-size:10px;color:#b8aaff;background:#2c2550;padding:3px 7px;border-radius:8px}
+.lora-desc{font-size:11px;color:var(--muted);margin:5px 0 9px 29px}
+.lora-strength{display:flex;align-items:center;gap:10px;margin-left:29px}.lora-strength input{flex:1;accent-color:#927bff;min-width:0}.lora-value{font-size:12px;font-variant-numeric:tabular-nums;color:#d9d1ff;min-width:32px;text-align:right}
+.lora-item.disabled .lora-strength{opacity:.38}.lora-item.disabled .lora-strength input{pointer-events:none}
+
 </style>
 </head>
 <body>
@@ -49,6 +61,34 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
    <button class="chip active" data-value="Без стиля">Без стиля</button><button class="chip" data-value="Фотореализм">Фотореализм</button><button class="chip" data-value="Аниме">Аниме</button><button class="chip" data-value="3D">3D</button><button class="chip" data-value="Иллюстрация">Иллюстрация</button><button class="chip" data-value="Кинематографичный">Кино</button>
   </div>
  </div>
+
+ <div class="card">
+  <button class="lora-head" onclick="toggleLora()" aria-expanded="false">
+   <span class="left"><span>LoRA</span><span class="hint">Дополнительные модели и стили</span></span>
+   <span style="display:flex;align-items:center;gap:9px"><span class="lora-count" id="loraCount">0 выбрано</span><span id="loraArrow">＋</span></span>
+  </button>
+  <div class="lora-panel" id="loraPanel">
+   <p class="lora-info">Отметь нужные LoRA галочками и настрой силу каждой отдельно. Сейчас показаны примеры для проверки интерфейса; позже агент будет загружать реальный список из твоих источников Hugging Face.</p>
+   <div id="loraList">
+    <div class="lora-item disabled">
+     <div class="lora-top"><input class="lora-check" type="checkbox" onchange="toggleLoraItem(this)"><span class="lora-name">Realistic Vision Detail</span><span class="lora-tag">Реализм</span></div>
+     <div class="lora-desc">Детализация и фотореалистичная текстура</div>
+     <div class="lora-strength"><span class="hint">Сила</span><input type="range" min="0" max="1.5" step="0.05" value="0.8" disabled oninput="updateLoraValue(this)"><span class="lora-value">0.80</span></div>
+    </div>
+    <div class="lora-item disabled">
+     <div class="lora-top"><input class="lora-check" type="checkbox" onchange="toggleLoraItem(this)"><span class="lora-name">Anime Style</span><span class="lora-tag">Аниме</span></div>
+     <div class="lora-desc">Стилизованная аниме-эстетика</div>
+     <div class="lora-strength"><span class="hint">Сила</span><input type="range" min="0" max="1.5" step="0.05" value="0.8" disabled oninput="updateLoraValue(this)"><span class="lora-value">0.80</span></div>
+    </div>
+    <div class="lora-item disabled">
+     <div class="lora-top"><input class="lora-check" type="checkbox" onchange="toggleLoraItem(this)"><span class="lora-name">Cinematic Lighting</span><span class="lora-tag">Кино</span></div>
+     <div class="lora-desc">Кинематографичное освещение и контраст</div>
+     <div class="lora-strength"><span class="hint">Сила</span><input type="range" min="0" max="1.5" step="0.05" value="0.8" disabled oninput="updateLoraValue(this)"><span class="lora-value">0.80</span></div>
+    </div>
+   </div>
+  </div>
+ </div>
+
  <div class="card">
   <div class="labelrow"><span>Формат изображения</span><span class="hint">Соотношение сторон</span></div>
   <div class="chips" id="ratios"><button class="chip active" data-value="1:1">1:1</button><button class="chip" data-value="3:4">3:4</button><button class="chip" data-value="4:3">4:3</button><button class="chip" data-value="9:16">9:16</button><button class="chip" data-value="16:9">16:9</button></div>
@@ -86,6 +126,12 @@ const promptBox=document.getElementById('prompt');
 promptBox.addEventListener('input',()=>document.getElementById('count').textContent=promptBox.value.length);
 function chips(id){document.querySelectorAll('#'+id+' .chip').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#'+id+' .chip').forEach(x=>x.classList.remove('active'));b.classList.add('active')}))}
 chips('styles');chips('ratios');
+
+function toggleLora(){const p=document.getElementById('loraPanel');const open=p.classList.toggle('open');document.querySelector('.lora-head').setAttribute('aria-expanded',String(open));document.getElementById('loraArrow').textContent=open?'－':'＋'}
+function toggleLoraItem(check){const item=check.closest('.lora-item');const range=item.querySelector('input[type=range]');range.disabled=!check.checked;item.classList.toggle('disabled',!check.checked);updateLoraCount()}
+function updateLoraValue(range){range.nextElementSibling.textContent=Number(range.value).toFixed(2)}
+function updateLoraCount(){const n=document.querySelectorAll('#loraList .lora-check:checked').length;document.getElementById('loraCount').textContent=n+' выбрано'}
+
 function toggleAdvanced(){const p=document.getElementById('advancedPanel');p.classList.toggle('open');document.getElementById('arrow').textContent=p.classList.contains('open')?'－':'＋'}
 function showPage(name){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));window.scrollTo(0,0)}
 function startGeneration(){const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}alert('Интерфейс Huggi готов. Подключение сервиса генерации будет следующим этапом.\n\nТвой запрос сохранён в форме — ничего вводить заново не нужно.')}

@@ -88,6 +88,13 @@ def _mark_generator_quota_exhausted(account_id: int):
 
 def _is_quota_exhaustion_error(error: Exception) -> bool:
     message = str(error).lower()
+    # HTTPError bodies can carry the actual quota message even when the status
+    # line itself only says 429/503. Read the body before classifying it.
+    try:
+        body = error.read().decode("utf-8", errors="replace").lower()
+        message += " " + body[:4000]
+    except Exception:
+        pass
     markers = ("zerogpu quota", "zero gpu quota", "quota exceeded", "quota exhausted",
                "daily quota", "daily limit", "overquota", "insufficient credits",
                "not enough credits", "credits exhausted", "gpu-seconds exhausted",

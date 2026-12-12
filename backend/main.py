@@ -40,6 +40,59 @@ def health():
     return {"ok": True, "service": "huggi-agent"}
 
 
+@app.get("/api/space/schema")
+def space_schema():
+    """Read-only diagnostic: expose the public Gradio API schema, never credentials."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    token = os.getenv("HF_GENERATOR_TOKEN")
+    if not token:
+        raise HTTPException(status_code=503, detail="Generator account token is not configured")
+
+    # This endpoint is intentionally fixed to the configured Krea 2 Space.
+    # Do not accept arbitrary hosts here (prevents SSRF through a public diagnostic route).
+    base = "https://fappity-krea-2-turbo-v2.hf.space"
+    headers = {
+        "X-HF-Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+        "User-Agent": "Huggi-Agent/0.2",
+    }
+
+    def get_json(path):
+        request = urllib.request.Request(base + path, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(request, timeout=25) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"{path} returned HTTP {exc.code}") from None
+        except Exception as exc:
+            raise RuntimeError(f"{path} request failed ({type(exc).__name__})") from None
+
+    try:
+        info = get_json("/gradio_api/info")
+        config = get_json("/config")
+        # Return the endpoint signatures and dependency IDs only; omit the rest
+        # of the Space config and all request headers/credentials.
+        dependencies = []
+        for dep in config.get("dependencies", []):
+            dependencies.append({
+                "id": dep.get("id"),
+                "api_name": dep.get("api_name"),
+                "inputs": dep.get("inputs", []),
+                "outputs": dep.get("outputs", []),
+                "queue": dep.get("queue"),
+            })
+        return {
+            "space": "Fappity/Krea-2-Turbo_v2",
+            "api_info": info,
+            "dependencies": dependencies,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not inspect Krea 2 Space API ({str(exc)})") from None
+
+
 @app.get("/api/agent/status")
 def agent_status():
     return {

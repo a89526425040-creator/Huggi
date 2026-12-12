@@ -93,6 +93,211 @@ def space_schema():
         raise HTTPException(status_code=502, detail=f"Could not inspect Krea 2 Space API ({str(exc)})") from None
 
 
+
+
+class GenerateRequest(BaseModel):
+    prompt: str
+    ratio: str = "1:1"
+    resolution: int = 768
+    quantity: int = 1
+    steps: int = 25
+    guidance: float = 5.0
+    seed: Optional[int] = None
+    loras: list[dict] = []
+
+
+@app.post("/api/generate")
+def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header(default=None)):
+    """Run Krea 2 through its authenticated Gradio queue and return generated images."""
+    import base64
+    import json
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    import uuid
+
+    require_app_key(x_huggi_key)
+    token = os.getenv("HF_GENERATOR_TOKEN")
+    if not token:
+        raise HTTPException(status_code=503, detail="Generator account token is not configured")
+
+    prompt = payload.prompt.strip()
+    if not prompt:
+        raise HTTPException(status_code=400, detail="Введите описание изображения")
+    if len(prompt) > 2000:
+        raise HTTPException(status_code=400, detail="Промпт слишком длинный")
+    if payload.quantity < 1 or payload.quantity > 4:
+        raise HTTPException(status_code=400, detail="Количество изображений должно быть от 1 до 4")
+    if payload.steps < 4 or payload.steps > 40:
+        raise HTTPException(status_code=400, detail="Количество шагов должно быть от 4 до 40")
+
+    ratios = {
+        "1:1": (1, 1), "3:4": (3, 4), "4:3": (4, 3),
+        "9:16": (9, 16), "16:9": (16, 9),
+    }
+    if payload.ratio not in ratios:
+        raise HTTPException(status_code=400, detail="Неподдерживаемый формат изображения")
+    resolution = max(512, min(2048, int(payload.resolution)))
+    rw, rh = ratios[payload.ratio]
+    scale = resolution / max(rw, rh)
+    width = max(512, min(2048, int(round(rw * scale / 64) * 64)))
+    height = max(512, min(2048, int(round(rh * scale / 64) * 64)))
+    seed = int(payload.seed) if payload.seed is not None else 2
+    randomize = payload.seed is None
+
+    lora_rows = []
+    for item in payload.loras[:20]:
+        repo_id = str(item.get("repo_id", "")).strip()
+        filename = str(item.get("filename", "")).strip()
+        revision = str(item.get("revision") or "main").strip()
+        try:
+            weight = float(item.get("weight", 0.8))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Некорректная сила LoRA")
+        if not repo_id or "/" not in repo_id or not filename.lower().endswith((".safetensors", ".bin", ".pt", ".ckpt")):
+            raise HTTPException(status_code=400, detail="Некорректная ссылка на LoRA")
+        if not -3.0 <= weight <= 3.0:
+            raise HTTPException(status_code=400, detail="Сила LoRA должна быть от -3 до 3")
+        lora_rows.append([repo_id, filename, revision, weight])
+
+    # The 43 positional values below follow the live /_generate_wrapper schema.
+    data = [
+        "text2image",                         # 0 mode
+        prompt,                               # 1 prompt
+        "",                                   # 2 edit instruction
+        None,                                 # 3 primary image
+        None,                                 # 4 optional second image
+        width,                                # 5 width
+        height,                               # 6 height
+        1.4,                                  # 7 target megapixels
+        768,                                  # 8 grounding resolution
+        1.0,                                  # 9 primary reference strength
+        1.0,                                  # 10 second reference strength
+        payload.steps,                       # 11 steps
+        max(1.0, min(5.0, float(payload.guidance))), # 12 CFG
+        "euler",                              # 13 sampler
+        "beta",                               # 14 scheduler
+        seed,                                 # 15 seed
+        randomize,                            # 16 randomize seed
+        0,                                    # 17 GPU budget (automatic)
+        "pornmasterKrea2_v2TurboInt8.safetensors", # 18 base checkpoint
+        "",                                   # 19 custom base repo
+        "",                                   # 20 custom base filename
+        "",                                   # 21 custom base revision
+        {"headers": ["repo_id", "filename", "revision", "weight"], "data": lora_rows, "metadata": None}, # 22 custom LoRAs
+        payload.quantity,                     # 23 images per run
+        [],                                   # 24 output gallery state
+    ]
+    data.extend([0.0] * 18)                   # 25..42 catalog LoRA sliders
+
+    base = "https://fappity-krea-2-turbo-v2.hf.space"
+    headers = {
+        "X-HF-Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": "Huggi-Agent/0.2",
+    }
+    session_hash = uuid.uuid4().hex
+
+    def request_json(path, body=None, timeout=45):
+        raw = None if body is None else json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(base + path, data=raw, headers=headers, method="GET" if body is None else "POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"Krea 2 returned HTTP {exc.code}") from None
+        except Exception as exc:
+            raise RuntimeError(f"Krea 2 request failed ({type(exc).__name__})") from None
+
+    try:
+        joined = request_json("/gradio_api/queue/join", {
+            "data": data,
+            "fn_index": 4,
+            "session_hash": session_hash,
+        })
+        event_id = joined.get("event_id")
+        if not event_id:
+            raise RuntimeError("Krea 2 did not return a queue event ID")
+
+        stream_url = base + "/gradio_api/queue/data?" + urllib.parse.urlencode({"session_hash": session_hash})
+        stream_headers = dict(headers)
+        stream_headers["Accept"] = "text/event-stream"
+        req = urllib.request.Request(stream_url, headers=stream_headers, method="GET")
+        completed = None
+        deadline = time.time() + 540
+        with urllib.request.urlopen(req, timeout=550) as response:
+            for raw_line in response:
+                if time.time() > deadline:
+                    raise RuntimeError("Истекло время ожидания генерации Krea 2")
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    event = json.loads(line[5:].strip())
+                except Exception:
+                    continue
+                if event.get("event_id") not in (None, event_id):
+                    continue
+                if event.get("msg") == "process_completed":
+                    completed = event
+                    break
+                if event.get("msg") == "close_stream":
+                    break
+
+        if not completed:
+            raise RuntimeError("Krea 2 завершила соединение без результата")
+        if completed.get("success") is False:
+            raise RuntimeError("Krea 2 сообщила об ошибке генерации")
+
+        output_data = ((completed.get("output") or {}).get("data") or [])
+        gallery = output_data[0] if output_data else []
+        images = []
+        for entry in gallery or []:
+            image_data = entry.get("image", entry) if isinstance(entry, dict) else {}
+            image_url = image_data.get("url")
+            image_path = image_data.get("path")
+            source = image_url
+            if not source and image_path:
+                source = base + "/gradio_api/file=" + urllib.parse.quote(str(image_path), safe="/")
+            if not source:
+                continue
+            if source.startswith("/"):
+                source = base + source
+            if not source.startswith(base + "/"):
+                raise RuntimeError("Krea 2 returned an unexpected image location")
+            image_req = urllib.request.Request(source, headers={
+                "X-HF-Authorization": f"Bearer {token}",
+                "User-Agent": "Huggi-Agent/0.2",
+            })
+            with urllib.request.urlopen(image_req, timeout=90) as image_response:
+                content_type = image_response.headers.get("Content-Type", "image/png").split(";")[0]
+                if not content_type.startswith("image/"):
+                    raise RuntimeError("Krea 2 returned a non-image result")
+                raw_image = image_response.read()
+            if len(raw_image) > 12 * 1024 * 1024:
+                raise RuntimeError("Generated image is larger than the 12 MB response limit")
+            images.append({
+                "name": (image_data.get("orig_name") or "huggi-result.png"),
+                "mime_type": content_type,
+                "data_url": "data:" + content_type + ";base64," + base64.b64encode(raw_image).decode("ascii"),
+                "caption": entry.get("caption") if isinstance(entry, dict) else None,
+            })
+        if not images:
+            raise RuntimeError("Krea 2 completed but returned no downloadable images")
+        return {
+            "ok": True,
+            "images": images,
+            "status": output_data[1] if len(output_data) > 1 else "Готово",
+            "seed": output_data[2] if len(output_data) > 2 else seed,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Ошибка генерации Krea 2: {str(exc)}") from None
+
+
 @app.get("/api/agent/status")
 def agent_status():
     return {

@@ -1,7 +1,9 @@
 import os
+import re
 from typing import Optional
 
 from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from huggingface_hub import HfApi, hf_hub_url
 
@@ -106,3 +108,47 @@ def list_loras(x_huggi_key: Optional[str] = Header(default=None)):
     except Exception as exc:
         # Do not expose tokens or upstream response bodies in logs/API errors.
         raise HTTPException(status_code=502, detail=f"Could not read LoRA library from Hugging Face ({type(exc).__name__})")
+
+
+class LoraLinkRequest(BaseModel):
+    url: str
+
+
+@app.post("/api/loras/resolve")
+def resolve_lora_link(payload: LoraLinkRequest, x_huggi_key: Optional[str] = Header(default=None)):
+    """Resolve one explicit Hugging Face model/file URL, including repositories outside the library account."""
+    require_app_key(x_huggi_key)
+    raw = payload.url.strip()
+    match = re.fullmatch(
+        r"(?:https?://)?(?:www\\.)?huggingface\\.co/([^/]+)/([^/]+)/(?:blob|resolve)/([^/]+)/(.+?)/?",
+        raw,
+    )
+    if not match:
+        raise HTTPException(status_code=400, detail="Нужна ссылка на файл Hugging Face вида /owner/repo/blob/branch/file.safetensors")
+    owner, repo_name, revision, filename = match.groups()
+    repo_id = f"{owner}/{repo_name}"
+    if not filename.lower().endswith((".safetensors", ".bin", ".pt", ".ckpt")):
+        raise HTTPException(status_code=400, detail="Ссылка должна вести на файл весов .safetensors, .bin, .pt или .ckpt")
+    try:
+        api = HfApi(token=os.getenv("HF_LIBRARY_TOKEN") or None)
+        info = api.model_info(repo_id, revision=revision, files_metadata=False)
+        siblings = getattr(info, "siblings", None) or []
+        available = {item.rfilename for item in siblings if getattr(item, "rfilename", None)}
+        if filename not in available:
+            raise HTTPException(status_code=404, detail="Файл не найден в указанной версии репозитория")
+        return {
+            "id": info.id,
+            "name": info.id.split("/", 1)[-1],
+            "url": f"https://huggingface.co/{info.id}",
+            "files": [{
+                "filename": filename,
+                "download_url": hf_hub_url(repo_id=info.id, filename=filename, revision=revision),
+            }],
+            "tags": [str(tag) for tag in (getattr(info, "tags", None) or [])],
+            "revision": revision,
+            "source": "external_link",
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Не удалось проверить LoRA в Hugging Face ({type(exc).__name__})")

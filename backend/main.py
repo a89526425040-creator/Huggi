@@ -192,8 +192,10 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         "",                                   # 20 custom base filename
         "",                                   # 21 custom base revision
         {"headers": ["repo_id", "filename", "revision", "weight"], "data": lora_rows, "metadata": None}, # 22 custom LoRAs
+        1,                                    # 23 images per run (Space compatibility)
+        [],                                   # 24 output gallery state
     ]
-    data.extend([0.0] * 20)                   # 23..42 catalog LoRA sliders
+    data.extend([0.0] * 18)                   # 25..42 catalog LoRA sliders
 
     base = "https://fappity-krea-2-turbo-v2.hf.space"
     headers = {

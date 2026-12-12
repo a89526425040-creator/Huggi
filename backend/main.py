@@ -120,7 +120,7 @@ def resolve_lora_link(payload: LoraLinkRequest, x_huggi_key: Optional[str] = Hea
     require_app_key(x_huggi_key)
     raw = payload.url.strip()
     match = re.fullmatch(
-        r"(?:https?://)?(?:www\\.)?huggingface\\.co/([^/]+)/([^/]+)/(?:blob|resolve)/([^/]+)/(.+?)/?",
+        r"(?:https?://)?(?:www\.)?huggingface\.co/([^/]+)/([^/]+)/(?:blob|resolve)/([^/]+)/(.+?)/?",
         raw,
     )
     if not match:

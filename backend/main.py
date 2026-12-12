@@ -45,19 +45,59 @@ def _ensure_accounts_table():
             )
         """)
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS generator_accounts_label_uq ON generator_accounts (lower(label))")
+        conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS successful_generations INTEGER NOT NULL DEFAULT 0")
+
+
+def _generation_limit():
+    try:
+        value = int(os.getenv("HUGGI_GENERATIONS_PER_ACCOUNT", "8"))
+        return max(1, min(value, 1000))
+    except (TypeError, ValueError):
+        return 8
+
+
+def _get_active_generator_account():
+    """Select the first account that has not yet completed its generation batch."""
+    _ensure_accounts_table()
+    limit = _generation_limit()
+    with _accounts_db_connection() as conn:
+        row = conn.execute(
+            """SELECT id, label, hf_username, token_ciphertext, successful_generations
+               FROM generator_accounts
+               WHERE successful_generations < %s
+               ORDER BY id LIMIT 1""",
+            (limit,),
+        ).fetchone()
+        if not row:
+            # Every saved account completed its batch: start the sequence again.
+            conn.execute("UPDATE generator_accounts SET successful_generations = 0, updated_at = NOW()")
+            row = conn.execute(
+                """SELECT id, label, hf_username, token_ciphertext, successful_generations
+                   FROM generator_accounts ORDER BY id LIMIT 1"""
+            ).fetchone()
+    if row:
+        row["token"] = _token_cipher().decrypt(row["token_ciphertext"].encode("ascii")).decode("utf-8")
+    return row
 
 
 def _get_generator_token():
-    """Use the first authorized vault account; keep legacy env fallback during migration."""
-    _ensure_accounts_table()
-    with _accounts_db_connection() as conn:
-        row = conn.execute(
-            "SELECT token_ciphertext FROM generator_accounts ORDER BY id LIMIT 1"
-        ).fetchone()
-    if row:
-        return _token_cipher().decrypt(row["token_ciphertext"].encode("ascii")).decode("utf-8")
-    # Backward compatibility only when no vault account has been added.
+    """Return the token for the currently active vault account."""
+    account = _get_active_generator_account()
+    if account:
+        return account["token"]
+    # Backward compatibility only when no vault accounts have been added.
     return os.getenv("HF_GENERATOR_TOKEN")
+
+
+def _record_successful_generation(account_id: int):
+    """Count only a generation that returned at least one valid image."""
+    with _accounts_db_connection() as conn:
+        conn.execute(
+            """UPDATE generator_accounts
+               SET successful_generations = successful_generations + 1, updated_at = NOW()
+               WHERE id = %s""",
+            (account_id,),
+        )
 
 
 
@@ -176,7 +216,8 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
     import uuid
 
     require_app_key(x_huggi_key)
-    token = _get_generator_token()
+    active_account = _get_active_generator_account()
+    token = active_account["token"] if active_account else os.getenv("HF_GENERATOR_TOKEN")
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
 
@@ -347,6 +388,8 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
             })
         if not images:
             raise RuntimeError("Krea 2 completed but returned no downloadable images")
+        if active_account:
+            _record_successful_generation(active_account["id"])
         return {
             "ok": True,
             "images": images,
@@ -520,10 +563,14 @@ def list_generator_accounts(x_huggi_key: Optional[str] = Header(default=None)):
         _ensure_accounts_table()
         with _accounts_db_connection() as conn:
             rows = conn.execute(
-                """SELECT id, label, hf_username, created_at, updated_at
+                """SELECT id, label, hf_username, successful_generations, created_at, updated_at
                    FROM generator_accounts ORDER BY id"""
             ).fetchall()
-        return {"ok": True, "count": len(rows), "accounts": rows}
+        limit = _generation_limit()
+        for row in rows:
+            row["generation_limit"] = limit
+            row["active"] = row["successful_generations"] < limit
+        return {"ok": True, "count": len(rows), "generation_limit": limit, "accounts": rows}
     except HTTPException:
         raise
     except Exception as exc:

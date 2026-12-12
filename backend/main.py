@@ -46,6 +46,7 @@ def _ensure_accounts_table():
         """)
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS generator_accounts_label_uq ON generator_accounts (lower(label))")
         conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS successful_generations INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS quota_blocked BOOLEAN NOT NULL DEFAULT FALSE")
 
 
 def _generation_limit():
@@ -64,20 +65,34 @@ def _get_active_generator_account():
         row = conn.execute(
             """SELECT id, label, hf_username, token_ciphertext, successful_generations
                FROM generator_accounts
-               WHERE successful_generations < %s
+               WHERE successful_generations < %s AND quota_blocked = FALSE
                ORDER BY id LIMIT 1""",
             (limit,),
         ).fetchone()
         if not row:
             # Every saved account completed its batch: start the sequence again.
-            conn.execute("UPDATE generator_accounts SET successful_generations = 0, updated_at = NOW()")
+            conn.execute("UPDATE generator_accounts SET successful_generations = 0, updated_at = NOW() WHERE quota_blocked = FALSE")
             row = conn.execute(
                 """SELECT id, label, hf_username, token_ciphertext, successful_generations
-                   FROM generator_accounts ORDER BY id LIMIT 1"""
+                   FROM generator_accounts WHERE quota_blocked = FALSE ORDER BY id LIMIT 1"""
             ).fetchone()
     if row:
         row["token"] = _token_cipher().decrypt(row["token_ciphertext"].encode("ascii")).decode("utf-8")
     return row
+
+
+def _mark_generator_quota_exhausted(account_id: int):
+    with _accounts_db_connection() as conn:
+        conn.execute("UPDATE generator_accounts SET quota_blocked = TRUE, updated_at = NOW() WHERE id = %s", (account_id,))
+
+
+def _is_quota_exhaustion_error(error: Exception) -> bool:
+    message = str(error).lower()
+    markers = ("zerogpu quota", "zero gpu quota", "quota exceeded", "quota exhausted",
+               "daily quota", "daily limit", "overquota", "insufficient credits",
+               "not enough credits", "credits exhausted", "gpu-seconds exhausted",
+               "gpu seconds exhausted")
+    return any(marker in message for marker in markers)
 
 
 def _get_generator_token():
@@ -85,8 +100,9 @@ def _get_generator_token():
     account = _get_active_generator_account()
     if account:
         return account["token"]
-    # Backward compatibility only when no vault accounts have been added.
-    return os.getenv("HF_GENERATOR_TOKEN")
+    with _accounts_db_connection() as conn:
+        saved_accounts = conn.execute("SELECT COUNT(*) AS n FROM generator_accounts").fetchone()["n"]
+    return None if saved_accounts else os.getenv("HF_GENERATOR_TOKEN")
 
 
 def _record_successful_generation(account_id: int):
@@ -217,6 +233,11 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
 
     require_app_key(x_huggi_key)
     active_account = _get_active_generator_account()
+    if active_account is None:
+        with _accounts_db_connection() as conn:
+            saved_count = conn.execute("SELECT COUNT(*) AS n FROM generator_accounts").fetchone()["n"]
+        if saved_count:
+            raise HTTPException(status_code=503, detail="Все аккаунты генерации заблокированы из-за исчерпанной квоты. После восстановления платной квоты разблокируйте аккаунт.")
     token = active_account["token"] if active_account else os.getenv("HF_GENERATOR_TOKEN")
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
@@ -309,7 +330,11 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
             with urllib.request.urlopen(req, timeout=timeout) as response:
                 return json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"Krea 2 returned HTTP {exc.code}") from None
+            try:
+                body = exc.read().decode("utf-8", errors="replace")[:2000]
+            except Exception:
+                body = ""
+            raise RuntimeError(f"Krea 2 returned HTTP {exc.code}: {body}") from None
         except Exception as exc:
             raise RuntimeError(f"Krea 2 request failed ({type(exc).__name__})") from None
 
@@ -345,13 +370,16 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
                 if event.get("msg") == "process_completed":
                     completed = event
                     break
+                if event.get("msg") in ("process_error", "error"):
+                    raise RuntimeError("Krea 2 upstream error: " + json.dumps(event, ensure_ascii=False)[:2000])
                 if event.get("msg") == "close_stream":
                     break
 
         if not completed:
             raise RuntimeError("Krea 2 завершила соединение без результата")
         if completed.get("success") is False:
-            raise RuntimeError("Krea 2 сообщила об ошибке генерации")
+            detail = completed.get("output") or completed.get("error") or completed
+            raise RuntimeError("Krea 2 generation error: " + json.dumps(detail, ensure_ascii=False)[:2000])
 
         output_data = ((completed.get("output") or {}).get("data") or [])
         gallery = output_data[0] if output_data else []
@@ -399,6 +427,9 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
     except HTTPException:
         raise
     except Exception as exc:
+        if active_account and _is_quota_exhaustion_error(exc):
+            _mark_generator_quota_exhausted(active_account["id"])
+            return generate_image(payload, x_huggi_key)
         raise HTTPException(status_code=502, detail=f"Ошибка генерации Krea 2: {str(exc)}") from None
 
 
@@ -563,13 +594,13 @@ def list_generator_accounts(x_huggi_key: Optional[str] = Header(default=None)):
         _ensure_accounts_table()
         with _accounts_db_connection() as conn:
             rows = conn.execute(
-                """SELECT id, label, hf_username, successful_generations, created_at, updated_at
+                """SELECT id, label, hf_username, successful_generations, quota_blocked, created_at, updated_at
                    FROM generator_accounts ORDER BY id"""
             ).fetchall()
         limit = _generation_limit()
         for row in rows:
             row["generation_limit"] = limit
-            row["active"] = row["successful_generations"] < limit
+            row["active"] = row["successful_generations"] < limit and not row["quota_blocked"]
         return {"ok": True, "count": len(rows), "generation_limit": limit, "accounts": rows}
     except HTTPException:
         raise
@@ -595,6 +626,27 @@ def delete_generator_account(account_id: int, x_huggi_key: Optional[str] = Heade
         raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Не удалось удалить аккаунт ({type(exc).__name__})") from None
+
+
+@app.post("/api/admin/generator-accounts/{account_id}/unblock")
+def unblock_generator_account(account_id: int, x_huggi_key: Optional[str] = Header(default=None)):
+    require_app_key(x_huggi_key)
+    try:
+        _ensure_accounts_table()
+        with _accounts_db_connection() as conn:
+            row = conn.execute(
+                """UPDATE generator_accounts SET quota_blocked = FALSE,
+                   successful_generations = 0, updated_at = NOW()
+                   WHERE id = %s RETURNING id""",
+                (account_id,),
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Аккаунт не найден")
+        return {"ok": True, "account_id": account_id, "quota_blocked": False, "successful_generations": 0}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Не удалось разблокировать аккаунт ({type(exc).__name__})") from None
 
 
 @app.post("/api/admin/generator-accounts/{account_id}/check")

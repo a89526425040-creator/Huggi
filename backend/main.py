@@ -21,14 +21,15 @@ def _accounts_db_connection():
 
 
 def _token_cipher():
-    from cryptography.fernet import Fernet, InvalidToken
-    key = os.getenv("HUGGI_TOKEN_ENCRYPTION_KEY")
-    if not key:
-        raise HTTPException(status_code=503, detail="HUGGI_TOKEN_ENCRYPTION_KEY is not configured")
-    try:
-        return Fernet(key.encode("ascii"))
-    except Exception:
-        raise HTTPException(status_code=503, detail="HUGGI_TOKEN_ENCRYPTION_KEY is invalid")
+    import base64
+    import hashlib
+    from cryptography.fernet import Fernet
+    secret = os.getenv("HUGGI_TOKEN_ENCRYPTION_KEY")
+    if not secret or len(secret) < 32:
+        raise HTTPException(status_code=503, detail="HUGGI_TOKEN_ENCRYPTION_KEY must contain at least 32 characters")
+    # Derive a valid Fernet key from a long random Render-generated secret.
+    key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode("utf-8")).digest())
+    return Fernet(key)
 
 
 def _ensure_accounts_table():

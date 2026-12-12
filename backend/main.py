@@ -22,7 +22,9 @@ app.add_middleware(
 
 def require_app_key(x_huggi_key: Optional[str]) -> None:
     expected = os.getenv("HUGGI_API_KEY")
-    if expected and x_huggi_key != expected:
+    if not expected:
+        raise HTTPException(status_code=503, detail="Huggi API authentication is not configured")
+    if not x_huggi_key or x_huggi_key != expected:
         raise HTTPException(status_code=401, detail="Invalid or missing Huggi API key")
 
 
@@ -71,7 +73,7 @@ def list_loras(x_huggi_key: Optional[str] = Header(default=None)):
                 weight_files = [
                     name for name in files
                     if name.lower().endswith((".safetensors", ".bin", ".pt", ".ckpt"))
-                    and any(word in name.lower() for word in ("lora", "adapter", "lycoris"))
+                    and any(word in name.lower() for word in ("lora", "adapter", "lycoris", "pytorch_lora_weights"))
                 ]
                 tags = [str(tag) for tag in (getattr(info, "tags", None) or [])]
                 tagged_lora = any("lora" in tag.lower() for tag in tags)

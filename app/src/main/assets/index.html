@@ -103,7 +103,7 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
     </select></div>
    </div>
    <div class="field" style="margin-top:14px"><label for="seed">Seed</label><input id="seed" type="number" min="0" max="4294967295" step="1" value="2"></div>
-   <label style="display:flex;align-items:center;gap:9px;margin-top:10px"><input id="randomizeSeed" type="checkbox"> Случайный seed при каждой генерации</label>
+   <label style="display:flex;align-items:center;gap:9px;margin-top:10px"><input id="randomizeSeed" type="checkbox" onchange="document.getElementById('seed').disabled=this.checked"> Случайный seed при каждой генерации</label>
    <div class="field" style="margin-top:14px">
     <label for="genBudget">GPU budget: <strong id="budgetValue">0 — автоматически</strong></label>
     <input id="genBudget" type="range" min="0" max="300" step="10" value="0" oninput="document.getElementById('budgetValue').textContent=this.value==='0'?'0 — автоматически':this.value+' сек.'">

@@ -47,6 +47,8 @@ def _ensure_accounts_table():
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS generator_accounts_label_uq ON generator_accounts (lower(label))")
         conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS successful_generations INTEGER NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS quota_blocked BOOLEAN NOT NULL DEFAULT FALSE")
+        conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS quota_blocked_at TIMESTAMPTZ")
+        conn.execute("UPDATE generator_accounts SET quota_blocked_at = updated_at WHERE quota_blocked = TRUE AND quota_blocked_at IS NULL")
 
 
 def _generation_limit():
@@ -57,11 +59,30 @@ def _generation_limit():
         return 8
 
 
+def _quota_retry_minutes():
+    """Retry a quota-blocked account periodically instead of blocking it forever."""
+    try:
+        value = int(os.getenv("HUGGI_QUOTA_RETRY_MINUTES", "60"))
+        return max(5, min(value, 1440))
+    except (TypeError, ValueError):
+        return 60
+
+
 def _get_active_generator_account():
-    """Select the first account that has not yet completed its generation batch."""
+    """Select the first eligible account and automatically retry expired quota blocks."""
     _ensure_accounts_table()
     limit = _generation_limit()
+    retry_minutes = _quota_retry_minutes()
     with _accounts_db_connection() as conn:
+        # A quota block is temporary: after the retry window, let the account try again.
+        conn.execute(
+            """UPDATE generator_accounts
+               SET quota_blocked = FALSE, quota_blocked_at = NULL,
+                   successful_generations = 0, updated_at = NOW()
+               WHERE quota_blocked = TRUE
+                 AND quota_blocked_at <= NOW() - (%s * INTERVAL '1 minute')""",
+            (retry_minutes,),
+        )
         row = conn.execute(
             """SELECT id, label, hf_username, token_ciphertext, successful_generations
                FROM generator_accounts
@@ -70,7 +91,7 @@ def _get_active_generator_account():
             (limit,),
         ).fetchone()
         if not row:
-            # Every saved account completed its batch: start the sequence again.
+            # Every available account completed its batch: start the sequence again.
             conn.execute("UPDATE generator_accounts SET successful_generations = 0, updated_at = NOW() WHERE quota_blocked = FALSE")
             row = conn.execute(
                 """SELECT id, label, hf_username, token_ciphertext, successful_generations
@@ -83,7 +104,12 @@ def _get_active_generator_account():
 
 def _mark_generator_quota_exhausted(account_id: int):
     with _accounts_db_connection() as conn:
-        conn.execute("UPDATE generator_accounts SET quota_blocked = TRUE, updated_at = NOW() WHERE id = %s", (account_id,))
+        conn.execute(
+            """UPDATE generator_accounts
+               SET quota_blocked = TRUE, quota_blocked_at = NOW(), updated_at = NOW()
+               WHERE id = %s""",
+            (account_id,),
+        )
 
 
 def _is_quota_exhaustion_error(error: Exception) -> bool:
@@ -642,7 +668,7 @@ def unblock_generator_account(account_id: int, x_huggi_key: Optional[str] = Head
         _ensure_accounts_table()
         with _accounts_db_connection() as conn:
             row = conn.execute(
-                """UPDATE generator_accounts SET quota_blocked = FALSE,
+                """UPDATE generator_accounts SET quota_blocked = FALSE, quota_blocked_at = NULL,
                    successful_generations = 0, updated_at = NOW()
                    WHERE id = %s RETURNING id""",
                 (account_id,),

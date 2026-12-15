@@ -8,8 +8,9 @@ android {
         applicationId 'com.huggi.app'
         minSdk 23
         targetSdk 35
-        versionCode 1
-        versionName '1.0.0'
+        // GitHub Actions supplies an ever-increasing versionCode for every build.
+        versionCode (project.findProperty('versionCode') ?: '1').toInteger()
+        versionName "1.0.${project.findProperty('versionCode') ?: '1'}"
     }
 
     compileOptions {

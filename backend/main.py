@@ -317,18 +317,20 @@ def _supported_huggi_fields(dependency, components):
 
 def _default_for_gradio_component(component):
     props = component.get("props") or {}
-    if "value" in props:
-        return props.get("value")
     kind = str(component.get("type") or "").lower()
+    current = props.get("value")
+    if current is not None:
+        return current
     if "checkbox" in kind:
         return False
-    if "number" in kind or "slider" in kind:
-        return 0
     if "dropdown" in kind or "radio" in kind:
         choices = props.get("choices") or []
         if choices:
             first = choices[0]
             return first[0] if isinstance(first, (list, tuple)) else first
+        return None
+    if "slider" in kind or "number" in kind:
+        return props.get("minimum", props.get("minimum_value", 0))
     if any(x in kind for x in ("textbox", "text", "markdown")):
         return ""
     # Gradio file/image inputs accept null when no file is supplied.

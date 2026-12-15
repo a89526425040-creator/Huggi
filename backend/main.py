@@ -276,17 +276,17 @@ _HUGGI_FIELD_KEYS = {
 }
 
 _HUGGI_PARAM_ALIASES = {
-    "prompt": ("prompt", "positive prompt", "text prompt", "description"),
+    "prompt": ("positive prompt", "text prompt", "description", "prompt"),
     "width": ("width", "image width", "resolution width"),
     "height": ("height", "image height", "resolution height"),
     "steps": ("steps", "step", "inference steps", "sampling steps", "number of steps"),
     "guidance": ("cfg", "cfg scale", "guidance", "guidance scale", "classifier free guidance"),
     "sampler": ("sampler", "sampling method", "sampling algorithm"),
     "scheduler": ("scheduler", "schedule", "noise scheduler"),
-    "seed": ("seed", "random seed"),
     "randomize_seed": ("randomize seed", "random seed toggle", "randomize"),
+    "seed": ("seed", "random seed"),
     "gen_budget": ("gpu budget", "gpu seconds", "generation budget"),
-    "loras": ("lora", "loras", "custom loras", "lora models"),
+    "loras": ("custom loras", "lora models", "lora files", "lora data"),
 }
 
 def _normalise_param_name(value):
@@ -298,7 +298,7 @@ def _component_metadata(component):
 
 def _huggi_key_for_component(component):
     name = _normalise_param_name(_component_metadata(component))
-    if not name:
+    if not name or "negative" in name:
         return None
     for key, aliases in _HUGGI_PARAM_ALIASES.items():
         for alias in aliases:

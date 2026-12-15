@@ -452,7 +452,7 @@ def gemini_chat(payload: ChatRequest, x_huggi_key: Optional[str] = Header(defaul
         "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2048},
     }
     request = urllib.request.Request(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
         data=json.dumps(request_body).encode("utf-8"),
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
@@ -464,7 +464,7 @@ def gemini_chat(payload: ChatRequest, x_huggi_key: Optional[str] = Header(defaul
         answer = "\n".join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("text"))
         if not answer.strip():
             raise HTTPException(status_code=502, detail="Gemini не вернул текстовый ответ. Попробуй ещё раз.")
-        return {"ok": True, "reply": answer, "model": "gemini-2.5-flash"}
+        return {"ok": True, "reply": answer, "model": "gemini-3.5-flash-lite"}
     except urllib.error.HTTPError as exc:
         try:
             error_body = json.loads(exc.read().decode("utf-8", errors="replace"))

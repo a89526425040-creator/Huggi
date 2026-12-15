@@ -1,5 +1,7 @@
 plugins { id 'com.android.application' }
 
+def huggiBuildVersion = providers.gradleProperty("huggiBuildVersion").getOrElse("1").toInteger()
+
 android {
     namespace 'com.huggi.app'
     compileSdk 35
@@ -8,9 +10,8 @@ android {
         applicationId 'com.huggi.app'
         minSdk 23
         targetSdk 35
-        // GitHub Actions supplies an ever-increasing versionCode for every build.
-        versionCode (project.findProperty('versionCode') ?: '1').toInteger()
-        versionName "1.0.${project.findProperty('versionCode') ?: '1'}"
+        versionCode huggiBuildVersion
+        versionName "1.0.${huggiBuildVersion}"
     }
 
     compileOptions {

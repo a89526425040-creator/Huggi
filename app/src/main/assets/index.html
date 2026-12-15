@@ -24,7 +24,7 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
 #advancedPanel{display:none;padding-top:13px}#advancedPanel.open{display:block}
 .note{display:flex;gap:10px;align-items:flex-start;color:#9da8bd;font-size:12px;margin:14px 3px 0}.note svg{flex:none;margin-top:1px;color:#a18cff}
 .page{display:none}.page.active{display:block}
-.nav{position:fixed;bottom:0;left:0;right:0;padding:10px 18px calc(10px + env(safe-area-inset-bottom));background:#131824ee;backdrop-filter:blur(18px);border-top:1px solid #293144;display:flex;justify-content:center;z-index:5}.navinner{width:min(580px,100%);display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.nav button{background:transparent;border:0;color:#8792a9;padding:7px 0 3px;font:12px system-ui;display:grid;justify-items:center;gap:4px}.nav button.active{color:#b7a8ff}.nav svg{width:21px;height:21px}
+.nav{position:fixed;bottom:0;left:0;right:0;padding:10px 18px calc(10px + env(safe-area-inset-bottom));background:#131824ee;backdrop-filter:blur(18px);border-top:1px solid #293144;display:flex;justify-content:center;z-index:5}.navinner{width:min(580px,100%);display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.nav button{background:transparent;border:0;color:#8792a9;padding:7px 0 3px;font:12px system-ui;display:grid;justify-items:center;gap:4px}.nav button.active{color:#b7a8ff}.nav svg{width:21px;height:21px}
 .empty{border:1px dashed #3b455d;border-radius:18px;padding:30px 18px;text-align:center;color:#9ba5ba}.empty .big{font-size:34px;margin-bottom:9px}.sectiontitle{font-size:24px;margin:24px 0 5px;letter-spacing:-.6px}.settingsrow{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}.settingsrow:last-child{border:0}.settingsrow small{display:block;color:var(--muted);margin-top:2px}
 @media(min-width:520px){.app{padding-left:24px;padding-right:24px}h1{font-size:34px}}
 
@@ -38,6 +38,15 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
 .lora-desc{font-size:11px;color:var(--muted);margin:5px 0 9px 29px}
 .lora-strength{display:flex;align-items:center;gap:10px;margin-left:29px}.lora-strength input{flex:1;accent-color:#927bff;min-width:0}.lora-value{font-size:12px;font-variant-numeric:tabular-nums;color:#d9d1ff;min-width:32px;text-align:right}
 .lora-item.disabled .lora-strength{opacity:.38}.lora-item.disabled .lora-strength input{pointer-events:none}
+.chatlog{display:flex;flex-direction:column;gap:12px;min-height:180px;max-height:58vh;overflow-y:auto;padding:4px 1px 14px}
+.chatmsg{max-width:88%;padding:12px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:14px}
+.chatmsg.user{align-self:flex-end;background:#382c70;border:1px solid #6650bd;border-bottom-right-radius:5px}
+.chatmsg.model{align-self:flex-start;background:#222a3b;border:1px solid #384158;border-bottom-left-radius:5px}
+.chatcomposer{display:flex;gap:8px;align-items:flex-end}
+.chatcomposer textarea{min-height:54px;max-height:150px;resize:vertical;flex:1}
+.chat-send{width:54px;height:54px;flex:none;border:0;border-radius:15px;background:linear-gradient(100deg,#7657f6,#987bff);color:white;font-size:22px;font-weight:800}
+.chat-send:disabled{opacity:.5}
+.chat-meta{font-size:11px;color:var(--muted);margin:0 2px 10px}
 
 </style>
 </head>
@@ -114,6 +123,20 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
  <button class="primary" onclick="startGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
  <div id="generationStatus" class="note" role="status"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>Генерация выполняется через твой второй аккаунт Hugging Face. Первый запуск может занять некоторое время.</span></div>
 </section>
+<section class="page" id="chat">
+ <h2 class="sectiontitle">Чат с Gemini</h2>
+ <p class="sub">Общайся с ИИ прямо в Huggi.</p>
+ <div class="card">
+  <div class="labelrow"><span>Gemini 2.5 Flash</span><button class="chip" onclick="clearChat()">Очистить</button></div>
+  <div class="chat-meta" id="chatStatus">История чата хранится на этом устройстве.</div>
+  <div class="chatlog" id="chatLog"><div class="empty"><div class="big">✦</div><strong>Привет! Я Gemini</strong><p>Задай вопрос или попроси помочь с идеей.</p></div></div>
+  <div class="chatcomposer">
+   <textarea id="chatInput" maxlength="8000" placeholder="Напиши сообщение..." onkeydown="chatKeydown(event)"></textarea>
+   <button class="chat-send" id="chatSend" onclick="sendChat()" aria-label="Отправить">➤</button>
+  </div>
+  <p class="hint" style="margin:9px 2px 0">Ответы генерируются через Gemini API. Возможны ограничения бесплатной квоты Google.</p>
+ </div>
+</section>
 <section class="page" id="gallery"><h2 class="sectiontitle">Галерея</h2><p class="sub">Изображения, созданные в этой сессии.</p><div id="galleryResults"><div class="empty"><div class="big">▧</div><strong>Пока здесь пусто</strong><p>Создай первое изображение — оно появится здесь.</p></div></div></section>
 <section class="page" id="settings"><h2 class="sectiontitle">Настройки</h2><p class="sub">Настрой приложение под себя.</p><div class="card"><div class="settingsrow"><div><strong>Подключение агента</strong><small>Сервер Huggi на Render</small></div><span id="agentConnection">Не проверено</span></div><div class="field" style="margin-top:14px"><label for="agentKey">API-ключ агента Render</label><input id="agentKey" type="password" autocomplete="off" placeholder="Вставь HUGGI_API_KEY из Render" style="width:100%;height:46px;background:#111723;border:1px solid #333d52;border-radius:12px;padding:0 11px"></div><p class="lora-info">Ключ сохраняется только в настройках этого приложения. Не отправляй его в чат и никому не показывай. В Render открой huggi-agent → Environment → HUGGI_API_KEY.</p><button class="chip" onclick="saveAgentKey()">Сохранить ключ</button><button class="chip" onclick="testAgent()">Проверить подключение</button></div><div class="card">
 <div class="labelrow"><span>Модель генерации (Hugging Face Space)</span><span class="hint">Выбор Space</span></div>
@@ -127,6 +150,7 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
 <nav class="nav"><div class="navinner">
 <button class="active" data-page="home" onclick="showPage('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1Z"/></svg>Создать</button>
 <button data-page="gallery" onclick="showPage('gallery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>Галерея</button>
+<button data-page="chat" onclick="showPage('chat')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z"/></svg>Чат</button>
 <button data-page="settings" onclick="showPage('settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg>Настройки</button>
 </div></nav>
 <script>
@@ -150,6 +174,32 @@ function resetSpaceSelection(){localStorage.removeItem('huggi_generation_space_u
 function agentKey(){return localStorage.getItem('huggi_agent_key')||''}
 function saveAgentKey(){const k=document.getElementById('agentKey').value.trim();if(!k){alert('Вставь API-ключ из Render.');return}localStorage.setItem('huggi_agent_key',k);document.getElementById('agentKey').value='';document.getElementById('agentConnection').textContent='Ключ сохранён';alert('Ключ сохранён на этом устройстве.');}
 async function apiFetch(path,method='GET',body=null){const key=agentKey();if(!key)throw new Error('Сначала добавь API-ключ в Настройках приложения.');const headers={'X-Huggi-Key':key,'Accept':'application/json'};if(body)headers['Content-Type']='application/json';const r=await fetch(AGENT_URL+path,{method,headers,body:body?JSON.stringify(body):undefined});if(!r.ok){let detail='HTTP '+r.status;try{const j=await r.json();detail=j.detail||detail}catch(e){}throw new Error(detail)}return await r.json()}
+let chatHistory=[];
+try{chatHistory=JSON.parse(localStorage.getItem('huggi_chat_history')||'[]');if(!Array.isArray(chatHistory))chatHistory=[];}catch(e){chatHistory=[];}
+function saveChatHistory(){localStorage.setItem('huggi_chat_history',JSON.stringify(chatHistory.slice(-40)));}
+function renderChat(){
+ const log=document.getElementById('chatLog');if(!log)return;
+ log.innerHTML='';
+ if(!chatHistory.length){log.innerHTML='<div class="empty"><div class="big">✦</div><strong>Привет! Я Gemini</strong><p>Задай вопрос или попроси помочь с идеей.</p></div>';return;}
+ chatHistory.forEach(item=>{const bubble=document.createElement('div');bubble.className='chatmsg '+(item.role==='user'?'user':'model');bubble.textContent=item.text;log.appendChild(bubble);});
+ log.scrollTop=log.scrollHeight;
+}
+function chatKeydown(event){if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat();}}
+function clearChat(){if(!confirm('Очистить историю чата на этом устройстве?'))return;chatHistory=[];saveChatHistory();renderChat();document.getElementById('chatStatus').textContent='История очищена.';}
+async function sendChat(){
+ const input=document.getElementById('chatInput'),button=document.getElementById('chatSend'),status=document.getElementById('chatStatus');
+ const message=input.value.trim();if(!message)return;
+ const history=chatHistory.slice(-20);
+ chatHistory.push({role:'user',text:message});saveChatHistory();renderChat();input.value='';button.disabled=true;status.textContent='Gemini печатает…';
+ try{
+  const result=await apiFetch('/api/chat','POST',{message,history});
+  chatHistory.push({role:'model',text:result.reply||'Gemini не вернул ответ.'});chatHistory=chatHistory.slice(-40);saveChatHistory();status.textContent='Gemini · '+(result.model||'готово');
+ }catch(error){
+  chatHistory.push({role:'model',text:'Не удалось получить ответ: '+error.message});chatHistory=chatHistory.slice(-40);saveChatHistory();status.textContent='Ошибка подключения';
+ }
+ finally{button.disabled=false;renderChat();input.focus();}
+}
+
 async function testAgent(){const el=document.getElementById('agentConnection');el.textContent='Проверяем…';try{const r=await apiFetch('/api/agent/status');if(r.library_account_configured){el.textContent='Подключён';alert('Агент доступен. Токен библиотеки настроен.')}else{el.textContent='Нет токена HF';alert('Агент отвечает, но HF_LIBRARY_TOKEN не настроен в Render.')}}catch(e){el.textContent='Ошибка';alert('Не удалось подключиться: '+e.message)}}
 async function loadLoras(){const status=document.getElementById('loraStatus'),list=document.getElementById('loraList');status.textContent='Загружаем…';list.innerHTML='<div class="empty">Подключаемся к Hugging Face. Первый запуск Render может занять до минуты.</div>';try{const data=await apiFetch('/api/loras');loraData=data.loras||[];renderLoras();status.textContent='Аккаунт: '+data.account+' · '+loraData.length+' LoRA';document.getElementById('agentConnection').textContent='Подключён'}catch(e){status.textContent='Ошибка загрузки';list.innerHTML='<div class="empty"><strong>Не удалось загрузить список</strong><p>'+escapeHtml(e.message)+'</p><p>Проверь API-ключ и настройки Render.</p></div>'}}
 async function addLoraByUrl(){const input=document.getElementById('loraUrl');const url=input.value.trim();if(!url){alert('Вставь ссылку на файл LoRA.');return}const status=document.getElementById('loraStatus');status.textContent='Проверяем ссылку…';try{const item=await apiFetch('/api/loras/resolve','POST',{url});const exists=loraData.some(r=>r.id===item.id&&(r.files||[]).some(f=>f.filename===item.files[0].filename));if(!exists){loraData.push(item);renderLoras()}input.value='';status.textContent='LoRA добавлена: '+item.id;const added=Array.from(document.querySelectorAll('#loraList .lora-item')).find(x=>x.dataset.repo===item.id&&x.dataset.file===item.files[0].filename);if(added){added.scrollIntoView({behavior:'smooth',block:'center'});added.style.borderColor='#927bff'} }catch(e){status.textContent='Не удалось добавить';alert('Ошибка проверки LoRA: '+e.message)}}

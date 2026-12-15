@@ -286,7 +286,7 @@ _HUGGI_PARAM_ALIASES = {
     "randomize_seed": ("randomize seed", "random seed toggle", "randomize"),
     "seed": ("seed", "random seed"),
     "gen_budget": ("gpu budget", "gpu seconds", "generation budget"),
-    "loras": ("custom loras", "lora models", "lora files", "lora data"),
+    "loras": ("custom hugging face loras", "custom hf loras", "custom loras", "custom lora", "lora models", "lora files", "lora data"),
 }
 
 def _normalise_param_name(value):

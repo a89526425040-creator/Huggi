@@ -47,6 +47,7 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
 .chat-send{width:54px;height:54px;flex:none;border:0;border-radius:15px;background:linear-gradient(100deg,#7657f6,#987bff);color:white;font-size:22px;font-weight:800}
 .chat-send:disabled{opacity:.5}
 .chat-meta{font-size:11px;color:var(--muted);margin:0 2px 10px}
+.chat-model-select{width:100%;margin:2px 0 8px;padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font:inherit}
 
 </style>
 </head>
@@ -127,7 +128,10 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
  <h2 class="sectiontitle">Чат с Gemini</h2>
  <p class="sub">Общайся с ИИ прямо в Huggi.</p>
  <div class="card">
-  <div class="labelrow"><span>Gemini 2.5 Flash</span><button class="chip" onclick="clearChat()">Очистить</button></div>
+  <div class="labelrow"><label for="chatModelSelect">Модель Gemini</label><button class="chip" onclick="loadGeminiModels(true)">Обновить список</button></div>
+  <select id="chatModelSelect" class="chat-model-select" onchange="saveGeminiModel()"><option value="">Загружаем доступные модели…</option></select>
+  <div class="chat-meta" id="chatModelInfo">Список загружается из Gemini API для подключённого ключа.</div>
+  <div class="labelrow"><span>Чат</span><button class="chip" onclick="clearChat()">Очистить</button></div>
   <div class="chat-meta" id="chatStatus">История чата хранится на этом устройстве.</div>
   <div class="chatlog" id="chatLog"><div class="empty"><div class="big">✦</div><strong>Привет! Я Gemini</strong><p>Задай вопрос или попроси помочь с идеей.</p></div></div>
   <div class="chatcomposer">
@@ -184,6 +188,22 @@ function renderChat(){
  chatHistory.forEach(item=>{const bubble=document.createElement('div');bubble.className='chatmsg '+(item.role==='user'?'user':'model');bubble.textContent=item.text;log.appendChild(bubble);});
  log.scrollTop=log.scrollHeight;
 }
+let geminiModels=[];
+async function loadGeminiModels(force=false){
+ const select=document.getElementById('chatModelSelect'),info=document.getElementById('chatModelInfo');if(!select||(!force&&geminiModels.length))return;
+ select.disabled=true;select.innerHTML='<option value="">Загружаем список моделей…</option>';info.textContent='Запрашиваем модели, доступные именно твоему API-ключу…';
+ try{
+  const result=await apiFetch('/api/chat/models');geminiModels=result.models||[];
+  if(!geminiModels.length){select.innerHTML='<option value="">Нет доступных моделей</option>';info.textContent='Ключ не вернул модели с поддержкой generateContent.';return;}
+  const saved=localStorage.getItem('huggi_gemini_model')||'gemini-3.5-flash-lite';
+  select.innerHTML='';
+  geminiModels.forEach(m=>{const option=document.createElement('option');option.value=m.id;option.textContent=m.name+' ('+m.id+')';select.appendChild(option)});
+  select.value=geminiModels.some(m=>m.id===saved)?saved:geminiModels[0].id;
+  saveGeminiModel();info.textContent='Доступно моделей для чата: '+geminiModels.length+'. Список получен от Google для твоего ключа.';
+ }catch(e){select.innerHTML='<option value="">Не удалось загрузить</option>';info.textContent='Ошибка: '+e.message+' Нажми «Обновить список» после проверки ключа Render.';}
+ finally{select.disabled=false;}
+}
+function saveGeminiModel(){const select=document.getElementById('chatModelSelect');if(select&&select.value)localStorage.setItem('huggi_gemini_model',select.value);}
 function chatKeydown(event){if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendChat();}}
 function clearChat(){if(!confirm('Очистить историю чата на этом устройстве?'))return;chatHistory=[];saveChatHistory();renderChat();document.getElementById('chatStatus').textContent='История очищена.';}
 async function sendChat(){
@@ -192,7 +212,8 @@ async function sendChat(){
  const history=chatHistory.slice(-20);
  chatHistory.push({role:'user',text:message});saveChatHistory();renderChat();input.value='';button.disabled=true;status.textContent='Gemini печатает…';
  try{
-  const result=await apiFetch('/api/chat','POST',{message,history});
+  const selectedModel=document.getElementById('chatModelSelect')?.value||localStorage.getItem('huggi_gemini_model')||'gemini-3.5-flash-lite';
+  const result=await apiFetch('/api/chat','POST',{message,history,model:selectedModel});
   chatHistory.push({role:'model',text:result.reply||'Gemini не вернул ответ.'});chatHistory=chatHistory.slice(-40);saveChatHistory();status.textContent='Gemini · '+(result.model||'готово');
  }catch(error){
   chatHistory.push({role:'model',text:'Не удалось получить ответ: '+error.message});chatHistory=chatHistory.slice(-40);saveChatHistory();status.textContent='Ошибка подключения';
@@ -212,7 +233,7 @@ function updateLoraCount(){const n=document.querySelectorAll('#loraList .lora-ch
 function getSelectedLoras(){return Array.from(document.querySelectorAll('#loraList .lora-item')).filter(x=>x.querySelector('.lora-check').checked).map(x=>({repo_id:x.dataset.repo,filename:x.dataset.file,revision:x.dataset.revision||'main',weight:Number(x.querySelector('input[type=range]').value)}))}
 
 function toggleAdvanced(){const p=document.getElementById('advancedPanel');p.classList.toggle('open');document.getElementById('arrow').textContent=p.classList.contains('open')?'－':'＋'}
-function showPage(name){if(name==='settings'){document.getElementById('agentKey').value='';loadSpaceSetting()}document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));if(name==='chat')renderChat();window.scrollTo(0,0)}
+function showPage(name){if(name==='settings'){document.getElementById('agentKey').value='';loadSpaceSetting()}document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));if(name==='chat'){renderChat();loadGeminiModels();}window.scrollTo(0,0)}
 let generatedImages=[];
 function renderGallery(){const root=document.getElementById('galleryResults');if(!generatedImages.length){root.innerHTML='<div class="empty"><div class="big">▧</div><strong>Пока здесь пусто</strong><p>Создай первое изображение — оно появится здесь.</p></div>';return}root.innerHTML=generatedImages.map((item,i)=>'<div class="card"><img src="'+item.data_url+'" alt="Созданное изображение '+(i+1)+'" style="display:block;width:100%;height:auto;border-radius:12px"><div class="hint" style="margin-top:8px">Изображение '+(i+1)+'</div><button class="chip" style="margin-top:8px" onclick="downloadGenerated('+i+')">Сохранить изображение</button></div>').join('')}
 function downloadGenerated(i){const item=generatedImages[i];if(!item)return;if(!window.AndroidHuggi||typeof window.AndroidHuggi.saveImage!=='function'){alert('Сохранение доступно в Android-приложении Huggi.');return}const parts=String(item.data_url||'').split(',');if(parts.length<2){alert('Не удалось подготовить изображение для сохранения.');return}window.AndroidHuggi.saveImage(parts.slice(1).join(','),item.name||('huggi-'+(i+1)+'.png'))}

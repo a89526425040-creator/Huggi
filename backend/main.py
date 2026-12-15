@@ -270,6 +270,104 @@ def _resolve_space_base(raw_url: Optional[str] = None) -> str:
     )
 
 
+_HUGGI_FIELD_KEYS = {
+    "prompt", "width", "height", "steps", "guidance", "sampler",
+    "scheduler", "seed", "randomize_seed", "gen_budget", "loras",
+}
+
+_HUGGI_PARAM_ALIASES = {
+    "prompt": ("prompt", "positive prompt", "text prompt", "description"),
+    "width": ("width", "image width", "resolution width"),
+    "height": ("height", "image height", "resolution height"),
+    "steps": ("steps", "step", "inference steps", "sampling steps", "number of steps"),
+    "guidance": ("cfg", "cfg scale", "guidance", "guidance scale", "classifier free guidance"),
+    "sampler": ("sampler", "sampling method", "sampling algorithm"),
+    "scheduler": ("scheduler", "schedule", "noise scheduler"),
+    "seed": ("seed", "random seed"),
+    "randomize_seed": ("randomize seed", "random seed toggle", "randomize"),
+    "gen_budget": ("gpu budget", "gpu seconds", "generation budget"),
+    "loras": ("lora", "loras", "custom loras", "lora models"),
+}
+
+def _normalise_param_name(value):
+    return re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip()
+
+def _component_metadata(component):
+    props = component.get("props") or {}
+    return " ".join(str(props.get(k) or "") for k in ("label", "name", "elem_id", "info", "description"))
+
+def _huggi_key_for_component(component):
+    name = _normalise_param_name(_component_metadata(component))
+    if not name:
+        return None
+    for key, aliases in _HUGGI_PARAM_ALIASES.items():
+        for alias in aliases:
+            if _normalise_param_name(alias) == name or _normalise_param_name(alias) in name:
+                return key
+    return None
+
+def _supported_huggi_fields(dependency, components):
+    supported = set()
+    for component_id in dependency.get("inputs") or []:
+        component = components.get(component_id, {})
+        key = _huggi_key_for_component(component)
+        if key:
+            supported.add(key)
+    return supported
+
+def _default_for_gradio_component(component):
+    props = component.get("props") or {}
+    if "value" in props:
+        return props.get("value")
+    kind = str(component.get("type") or "").lower()
+    if "checkbox" in kind:
+        return False
+    if "number" in kind or "slider" in kind:
+        return 0
+    if "dropdown" in kind or "radio" in kind:
+        choices = props.get("choices") or []
+        if choices:
+            first = choices[0]
+            return first[0] if isinstance(first, (list, tuple)) else first
+    if any(x in kind for x in ("textbox", "text", "markdown")):
+        return ""
+    # Gradio file/image inputs accept null when no file is supplied.
+    return None
+
+def _adapt_gradio_inputs(base_data, config, dependency):
+    """Build the positional Gradio payload from live component IDs, not a fixed input count."""
+    components = {item.get("id"): item for item in config.get("components", []) if isinstance(item, dict)}
+    values_by_key = {
+        "mode": base_data[0], "prompt": base_data[1], "edit_prompt": base_data[2],
+        "image": base_data[3], "image2": base_data[4], "width": base_data[5],
+        "height": base_data[6], "megapixels": base_data[7], "grounding_resolution": base_data[8],
+        "reference_strength": base_data[9], "reference_strength_2": base_data[10],
+        "steps": base_data[11], "guidance": base_data[12], "sampler": base_data[13],
+        "scheduler": base_data[14], "seed": base_data[15], "randomize_seed": base_data[16],
+        "gen_budget": base_data[17], "base_model": base_data[18], "custom_base_repo": base_data[19],
+        "custom_base_filename": base_data[20], "custom_base_revision": base_data[21],
+        "loras": base_data[22], "num_images": base_data[23], "gallery": base_data[24],
+    }
+    # Keep catalog slider values available for spaces that expose those controls.
+    for index, value in enumerate(base_data[25:]):
+        values_by_key["lora_slider_" + str(index + 1)] = value
+
+    result = []
+    supported = set()
+    for position, component_id in enumerate(dependency.get("inputs") or []):
+        component = components.get(component_id, {})
+        key = _huggi_key_for_component(component)
+        if key:
+            supported.add(key)
+            value = values_by_key.get(key)
+        elif len(dependency.get("inputs") or []) == len(base_data):
+            # Positional fallback is safe only for the exact known legacy signature.
+            value = base_data[position]
+        else:
+            value = _default_for_gradio_component(component)
+        result.append(value)
+    return result, supported
+
 def _inspect_generation_space(base: str):
     import json
     import urllib.request
@@ -292,9 +390,14 @@ def _inspect_generation_space(base: str):
     if dep is None:
         raise HTTPException(status_code=422, detail="Space доступен, но в нём не найден совместимый endpoint generate_wrapper")
     input_count = len(dep.get("inputs") or [])
-    if input_count and input_count != 43:
-        raise HTTPException(status_code=422, detail=f"Space использует {input_count} входных параметров, а текущий генератор Huggi поддерживает 43. Нужна отдельная адаптация.")
-    return {"ok": True, "space_url": base, "api_name": dep.get("api_name"), "fn_index": dep.get("id"), "input_count": input_count or 43, "compatible": True}
+    components = {item.get("id"): item for item in config.get("components", []) if isinstance(item, dict)}
+    supported = _supported_huggi_fields(dep, components)
+    return {
+        "ok": True, "space_url": base, "api_name": dep.get("api_name"),
+        "fn_index": dep.get("id"), "input_count": input_count,
+        "compatible": True, "supported_fields": sorted(supported),
+        "unsupported_fields": sorted(set(_HUGGI_FIELD_KEYS) - supported),
+    }
 
 
 class SpaceInspectRequest(BaseModel):
@@ -418,7 +521,7 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
     ]
     data.extend([0.0] * 18)                   # 25..42 catalog LoRA sliders
 
-    base = "https://jaxk49-krea-2-turbo-v2.hf.space"
+    base = _resolve_space_base(payload.space_url)
     headers = {
         "X-HF-Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -468,12 +571,9 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         fn_index = generation_dependency.get("id")
         if not isinstance(fn_index, int):
             raise RuntimeError("Space returned an invalid generation function ID")
-        expected_inputs = len(generation_dependency.get("inputs") or [])
-        if expected_inputs and expected_inputs != len(data):
-            raise RuntimeError(
-                f"Схема Space изменилась: Huggi отправляет {len(data)} параметров, "
-                f"а новый Space ожидает {expected_inputs}. Нужна адаптация параметров."
-            )
+        data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency)
+        if not data:
+            raise RuntimeError("В выбранном Space нет входных параметров для генерации.")
 
         joined = request_json("/gradio_api/queue/join", {
             "data": data,

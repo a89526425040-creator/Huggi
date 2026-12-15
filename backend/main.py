@@ -197,7 +197,7 @@ def space_schema():
 
     # This endpoint is intentionally fixed to the configured Krea 2 Space.
     # Do not accept arbitrary hosts here (prevents SSRF through a public diagnostic route).
-    base = "https://fappity-krea-2-turbo-v2.hf.space"
+    base = "https://jaxk49-krea-2-turbo-v2.hf.space"
     headers = {
         "X-HF-Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -229,7 +229,7 @@ def space_schema():
                 "queue": dep.get("queue"),
             })
         return {
-            "space": "Fappity/Krea-2-Turbo_v2",
+            "space": "JaxK49/Krea-2-Turbo_v2",
             "api_info": info,
             "dependencies": dependencies,
         }
@@ -347,7 +347,7 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
     ]
     data.extend([0.0] * 18)                   # 25..42 catalog LoRA sliders
 
-    base = "https://fappity-krea-2-turbo-v2.hf.space"
+    base = "https://jaxk49-krea-2-turbo-v2.hf.space"
     headers = {
         "X-HF-Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -372,9 +372,41 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
             raise RuntimeError(f"Krea 2 request failed ({type(exc).__name__})") from None
 
     try:
+        # Resolve the generation function from the live Space config instead of
+        # assuming its old fn_index. Refuse to send positional inputs if the
+        # upstream signature has changed; this prevents silently mis-mapped controls.
+        live_config = request_json("/config")
+        dependencies = live_config.get("dependencies", [])
+        generation_dependency = next(
+            (
+                dep for dep in dependencies
+                if "generate_wrapper" in str(dep.get("api_name") or "").lower()
+            ),
+            None,
+        )
+        if generation_dependency is None:
+            available = [
+                str(dep.get("api_name"))
+                for dep in dependencies
+                if dep.get("api_name")
+            ]
+            raise RuntimeError(
+                "Новая версия Space не содержит ожидаемый generate_wrapper endpoint. "
+                "Доступные endpoints: " + ", ".join(available[:30])
+            )
+        fn_index = generation_dependency.get("id")
+        if not isinstance(fn_index, int):
+            raise RuntimeError("Space returned an invalid generation function ID")
+        expected_inputs = len(generation_dependency.get("inputs") or [])
+        if expected_inputs and expected_inputs != len(data):
+            raise RuntimeError(
+                f"Схема Space изменилась: Huggi отправляет {len(data)} параметров, "
+                f"а новый Space ожидает {expected_inputs}. Нужна адаптация параметров."
+            )
+
         joined = request_json("/gradio_api/queue/join", {
             "data": data,
-            "fn_index": 4,
+            "fn_index": fn_index,
             "session_hash": session_hash,
         })
         event_id = joined.get("event_id")

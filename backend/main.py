@@ -197,7 +197,7 @@ def space_schema():
 
     # This endpoint is intentionally fixed to the configured Krea 2 Space.
     # Do not accept arbitrary hosts here (prevents SSRF through a public diagnostic route).
-    base = "https://jaxk49-krea-2-turbo-v2.hf.space"
+    base = _resolve_space_base(payload.space_url)
     headers = {
         "X-HF-Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -238,6 +238,76 @@ def space_schema():
 
 
 
+def _resolve_space_base(raw_url: Optional[str] = None) -> str:
+    """Accept only Hugging Face Spaces URLs; never allow arbitrary outbound hosts."""
+    import urllib.parse
+
+    default_base = "https://jaxk49-krea-2-turbo-v2.hf.space"
+    if not raw_url or not raw_url.strip():
+        return default_base
+    raw = raw_url.strip()
+    if len(raw) > 500:
+        raise HTTPException(status_code=400, detail="Ссылка на Space слишком длинная")
+    parsed = urllib.parse.urlparse(raw if "://" in raw else "https://" + raw)
+    if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443):
+        raise HTTPException(status_code=400, detail="Используй HTTPS-ссылку на Hugging Face Space")
+    host = (parsed.hostname or "").lower()
+    if host.endswith(".hf.space") and host.count(".") >= 2:
+        if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+            raise HTTPException(status_code=400, detail="Для прямой ссылки hf.space укажи только адрес Space без дополнительных путей")
+        return "https://" + host
+    if host == "huggingface.co":
+        parts = [part for part in parsed.path.strip("/").split("/") if part]
+        if len(parts) == 3 and parts[0] == "spaces":
+            owner, space_name = parts[1], parts[2]
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", owner) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", space_name):
+                raise HTTPException(status_code=400, detail="Некорректное имя Space в ссылке")
+            slug = re.sub(r"[^a-z0-9]+", "-", f"{owner}-{space_name}".lower()).strip("-")
+            return f"https://{slug}.hf.space"
+    raise HTTPException(
+        status_code=400,
+        detail="Вставь прямую ссылку вида https://owner-space.hf.space или страницу https://huggingface.co/spaces/owner/space"
+    )
+
+
+def _inspect_generation_space(base: str):
+    import json
+    import urllib.request
+
+    request = urllib.request.Request(
+        base + "/config",
+        headers={"Accept": "application/json", "User-Agent": "Huggi-Agent/0.2"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=25) as response:
+            config = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Не удалось открыть Space ({type(exc).__name__})") from None
+    dependencies = config.get("dependencies", [])
+    dep = next(
+        (item for item in dependencies if "generate_wrapper" in str(item.get("api_name") or "").lower()),
+        None,
+    )
+    if dep is None:
+        raise HTTPException(status_code=422, detail="Space доступен, но в нём не найден совместимый endpoint generate_wrapper")
+    input_count = len(dep.get("inputs") or [])
+    if input_count and input_count != 43:
+        raise HTTPException(status_code=422, detail=f"Space использует {input_count} входных параметров, а текущий генератор Huggi поддерживает 43. Нужна отдельная адаптация.")
+    return {"ok": True, "space_url": base, "api_name": dep.get("api_name"), "fn_index": dep.get("id"), "input_count": input_count or 43, "compatible": True}
+
+
+class SpaceInspectRequest(BaseModel):
+    url: str
+
+
+@app.post("/api/spaces/inspect")
+def inspect_generation_space(payload: SpaceInspectRequest, x_huggi_key: Optional[str] = Header(default=None)):
+    require_app_key(x_huggi_key)
+    base = _resolve_space_base(payload.url)
+    return _inspect_generation_space(base)
+
+
 
 class GenerateRequest(BaseModel):
     prompt: str
@@ -251,6 +321,7 @@ class GenerateRequest(BaseModel):
     randomize_seed: bool = False
     gen_budget: int = 0
     loras: list[dict] = []
+    space_url: Optional[str] = None
 
 
 @app.post("/api/generate")

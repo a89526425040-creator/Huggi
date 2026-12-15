@@ -461,7 +461,7 @@ def gemini_chat(payload: ChatRequest, x_huggi_key: Optional[str] = Header(defaul
         with urllib.request.urlopen(request, timeout=90) as response:
             result = json.loads(response.read().decode("utf-8"))
         parts = result.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-        answer = "\\n".join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("text"))
+        answer = "\n".join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("text"))
         if not answer.strip():
             raise HTTPException(status_code=502, detail="Gemini не вернул текстовый ответ. Попробуй ещё раз.")
         return {"ok": True, "reply": answer, "model": "gemini-2.5-flash"}

@@ -414,6 +414,70 @@ def inspect_generation_space(payload: SpaceInspectRequest, x_huggi_key: Optional
 
 
 
+class ChatRequest(BaseModel):
+    message: str
+    history: list[dict] = []
+
+
+@app.post("/api/chat")
+def gemini_chat(payload: ChatRequest, x_huggi_key: Optional[str] = Header(default=None)):
+    """Secure server-side Gemini chat; the Google API key never reaches the app."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    require_app_key(x_huggi_key)
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Gemini ещё не подключён: добавь GEMINI_API_KEY в переменные Render.")
+    message = payload.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Напиши сообщение.")
+    if len(message) > 8000:
+        raise HTTPException(status_code=400, detail="Сообщение слишком длинное (максимум 8000 символов).")
+
+    contents = []
+    for item in payload.history[-20:]:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        text = item.get("text")
+        if role not in ("user", "model") or not isinstance(text, str) or not text.strip():
+            continue
+        contents.append({"role": role, "parts": [{"text": text[:8000]}]})
+    contents.append({"role": "user", "parts": [{"text": message}]})
+
+    request_body = {
+        "contents": contents,
+        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2048},
+    }
+    request = urllib.request.Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        data=json.dumps(request_body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        parts = result.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        answer = "\\n".join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("text"))
+        if not answer.strip():
+            raise HTTPException(status_code=502, detail="Gemini не вернул текстовый ответ. Попробуй ещё раз.")
+        return {"ok": True, "reply": answer, "model": "gemini-2.5-flash"}
+    except urllib.error.HTTPError as exc:
+        try:
+            error_body = json.loads(exc.read().decode("utf-8", errors="replace"))
+            message = error_body.get("error", {}).get("message", "Ошибка Gemini API")
+        except Exception:
+            message = "Gemini API отклонил запрос."
+        raise HTTPException(status_code=502, detail=f"Gemini API: {message[:500]}") from None
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Не удалось связаться с Gemini ({type(exc).__name__}).") from None
+
+
 class GenerateRequest(BaseModel):
     prompt: str
     width: int = 1024

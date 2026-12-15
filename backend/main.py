@@ -414,9 +414,60 @@ def inspect_generation_space(payload: SpaceInspectRequest, x_huggi_key: Optional
 
 
 
+def _fetch_gemini_models(api_key: str):
+    """Return models available to this exact Gemini API key that support text generation."""
+    import json
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    models = []
+    page_token = None
+    try:
+        for _ in range(10):
+            params = {"pageSize": "1000"}
+            if page_token:
+                params["pageToken"] = page_token
+            url = "https://generativelanguage.googleapis.com/v1beta/models?" + urllib.parse.urlencode(params)
+            request = urllib.request.Request(url, headers={"x-goog-api-key": api_key}, method="GET")
+            with urllib.request.urlopen(request, timeout=30) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            for item in result.get("models", []):
+                name = item.get("name", "")
+                methods = item.get("supportedGenerationMethods", [])
+                if name.startswith("models/") and "generateContent" in methods:
+                    model_id = name.split("/", 1)[1]
+                    models.append({"id": model_id, "name": item.get("displayName") or model_id, "description": item.get("description", "")})
+            page_token = result.get("nextPageToken")
+            if not page_token:
+                break
+        return sorted(models, key=lambda item: item["name"].lower())
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8", errors="replace")).get("error", {}).get("message", "Gemini API отклонил запрос.")
+        except Exception:
+            detail = "Gemini API отклонил запрос."
+        raise HTTPException(status_code=502, detail=f"Не удалось получить список моделей Gemini: {detail[:350]}") from None
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Ошибка списка моделей Gemini ({type(exc).__name__}).") from None
+
+
+@app.get("/api/chat/models")
+def gemini_chat_models(x_huggi_key: Optional[str] = Header(default=None)):
+    """List only models exposed by the configured API key for generateContent."""
+    require_app_key(x_huggi_key)
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Gemini ещё не подключён: добавь GEMINI_API_KEY в переменные Render.")
+    return {"ok": True, "models": _fetch_gemini_models(api_key)}
+
+
 class ChatRequest(BaseModel):
     message: str
     history: list[dict] = []
+    model: Optional[str] = None
 
 
 @app.post("/api/chat")
@@ -436,6 +487,13 @@ def gemini_chat(payload: ChatRequest, x_huggi_key: Optional[str] = Header(defaul
     if len(message) > 8000:
         raise HTTPException(status_code=400, detail="Сообщение слишком длинное (максимум 8000 символов).")
 
+    available = _fetch_gemini_models(api_key)
+    requested_model = (payload.model or "gemini-3.5-flash-lite").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", requested_model):
+        raise HTTPException(status_code=400, detail="Некорректный идентификатор модели Gemini.")
+    if requested_model not in {item["id"] for item in available}:
+        raise HTTPException(status_code=400, detail="Эта модель не найдена в списке моделей твоего API-ключа или не поддерживает generateContent. Обнови список моделей в чате.")
+
     contents = []
     for item in payload.history[-20:]:
         if not isinstance(item, dict):
@@ -447,12 +505,9 @@ def gemini_chat(payload: ChatRequest, x_huggi_key: Optional[str] = Header(defaul
         contents.append({"role": role, "parts": [{"text": text[:8000]}]})
     contents.append({"role": "user", "parts": [{"text": message}]})
 
-    request_body = {
-        "contents": contents,
-        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2048},
-    }
+    request_body = {"contents": contents, "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2048}}
     request = urllib.request.Request(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{requested_model}:generateContent",
         data=json.dumps(request_body).encode("utf-8"),
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
@@ -461,10 +516,10 @@ def gemini_chat(payload: ChatRequest, x_huggi_key: Optional[str] = Header(defaul
         with urllib.request.urlopen(request, timeout=90) as response:
             result = json.loads(response.read().decode("utf-8"))
         parts = result.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-        answer = "\n".join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("text"))
+        answer = "\\n".join(part.get("text", "") for part in parts if isinstance(part, dict) and part.get("text"))
         if not answer.strip():
             raise HTTPException(status_code=502, detail="Gemini не вернул текстовый ответ. Попробуй ещё раз.")
-        return {"ok": True, "reply": answer, "model": "gemini-3.5-flash-lite"}
+        return {"ok": True, "reply": answer, "model": requested_model}
     except urllib.error.HTTPError as exc:
         try:
             error_body = json.loads(exc.read().decode("utf-8", errors="replace"))

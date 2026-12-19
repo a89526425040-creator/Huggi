@@ -143,11 +143,24 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
 </section>
 <section class="page" id="gallery"><h2 class="sectiontitle">Галерея</h2><p class="sub">Изображения, созданные в этой сессии.</p><div id="galleryResults"><div class="empty"><div class="big">▧</div><strong>Пока здесь пусто</strong><p>Создай первое изображение — оно появится здесь.</p></div></div></section>
 <section class="page" id="settings"><h2 class="sectiontitle">Настройки</h2><p class="sub">Настрой приложение под себя.</p><div class="card"><div class="settingsrow"><div><strong>Подключение агента</strong><small>Сервер Huggi на Render</small></div><span id="agentConnection">Не проверено</span></div><div class="field" style="margin-top:14px"><label for="agentKey">API-ключ агента Render</label><input id="agentKey" type="password" autocomplete="off" placeholder="Вставь HUGGI_API_KEY из Render" style="width:100%;height:46px;background:#111723;border:1px solid #333d52;border-radius:12px;padding:0 11px"></div><p class="lora-info">Ключ сохраняется только в настройках этого приложения. Не отправляй его в чат и никому не показывай. В Render открой huggi-agent → Environment → HUGGI_API_KEY.</p><button class="chip" onclick="saveAgentKey()">Сохранить ключ</button><button class="chip" onclick="testAgent()">Проверить подключение</button></div><div class="card">
-<div class="labelrow"><span>Модель генерации (Hugging Face Space)</span><span class="hint">Выбор Space</span></div>
-<div class="field"><label for="spaceUrl">Ссылка на нужный Space</label><input id="spaceUrl" type="url" autocomplete="off" placeholder="https://huggingface.co/spaces/owner/space или https://owner-space.hf.space" style="width:100%;height:46px;background:#111723;border:1px solid #333d52;border-radius:12px;padding:0 11px"></div>
-<p class="lora-info">Вставь ссылку на Krea 2 Space. Huggi проверит API и совместимость перед сохранением. Выбор хранится на этом устройстве. Huggi автоматически сопоставляет доступные параметры выбранного Space. Отсутствующие настройки останутся видимыми, но будут отключены.</p>
-<div id="spaceStatus" class="hint" style="margin:8px 0">Используется Space по умолчанию: JaxK49/Krea-2-Turbo_v2</div>
-<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" onclick="inspectAndSaveSpace()">Проверить и выбрать</button><button class="chip" onclick="resetSpaceSelection()">Вернуть Space по умолчанию</button></div>
+<div class="labelrow"><span>Модели генерации (Hugging Face Spaces)</span><span class="hint">Два API</span></div>
+<div class="chips" id="spaceApiTabs" style="margin-bottom:14px">
+<button class="chip active" id="wrapperTab" onclick="selectSpaceTab('wrapper')">Старые Spaces · wrapper</button>
+<button class="chip" id="runTab" onclick="selectSpaceTab('run')">Новые Spaces · run</button>
+</div>
+<div id="wrapperSpacePanel">
+<strong>Старый API — generate_wrapper</strong>
+<div class="field" style="margin-top:10px"><label for="wrapperSpaceUrl">Ссылка на старый Space</label><input id="wrapperSpaceUrl" type="url" autocomplete="off" placeholder="https://huggingface.co/spaces/owner/space" style="width:100%;height:46px;background:#111723;border:1px solid #333d52;border-radius:12px;padding:0 11px"></div>
+<div id="wrapperSpaceStatus" class="hint" style="margin:8px 0">Используется Space по умолчанию: JaxK49/Krea-2-Turbo_v2</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" onclick="inspectAndSaveSpace('wrapper')">Проверить и выбрать</button><button class="chip" onclick="resetSpaceSelection('wrapper')">Сбросить старый Space</button></div>
+</div>
+<div id="runSpacePanel" style="display:none">
+<strong>Новый API — run</strong>
+<div class="field" style="margin-top:10px"><label for="runSpaceUrl">Ссылка на новый Space</label><input id="runSpaceUrl" type="url" autocomplete="off" value="https://huggingface.co/spaces/SeanO12138/Krea-2-Turbo_v2-improved" placeholder="https://huggingface.co/spaces/owner/space" style="width:100%;height:46px;background:#111723;border:1px solid #333d52;border-radius:12px;padding:0 11px"></div>
+<div id="runSpaceStatus" class="hint" style="margin:8px 0">Новый Space ещё не проверен.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="chip" onclick="inspectAndSaveSpace('run')">Проверить и выбрать</button><button class="chip" onclick="resetSpaceSelection('run')">Сбросить новый Space</button></div>
+</div>
+<p class="lora-info" style="margin-top:12px">Настройки старого и нового API хранятся раздельно. Выбор одной вкладки не стирает ссылку другой. Генерация будет направляться через API выбранного типа.</p>
 </div><div class="card"><div class="settingsrow"><div><strong>Язык приложения</strong><small>Язык интерфейса</small></div><span>Русский</span></div><div class="settingsrow"><div><strong>Тема</strong><small>Оформление приложения</small></div><span>Тёмная</span></div><div class="settingsrow"><div><strong>Версия</strong><small>Текущая версия Huggi</small></div><span>1.1.0</span></div></div></section>
 </main>
 </div>
@@ -165,16 +178,56 @@ chips('styles');
 
 const AGENT_URL='https://huggi-agent.onrender.com';
 let loraData=[];
-function selectedSpaceUrl(){return localStorage.getItem('huggi_generation_space_url')||''}
+function selectedSpaceMode(){return localStorage.getItem('huggi_generation_space_mode')||'wrapper'}
+function selectedSpaceUrl(){const mode=selectedSpaceMode();return localStorage.getItem(mode==='run'?'huggi_run_space_url':'huggi_generation_space_url')||''}
+function selectSpaceTab(mode){
+ localStorage.setItem('huggi_generation_space_mode',mode);
+ document.getElementById('wrapperSpacePanel').style.display=mode==='wrapper'?'':'none';
+ document.getElementById('runSpacePanel').style.display=mode==='run'?'':'none';
+ document.getElementById('wrapperTab').classList.toggle('active',mode==='wrapper');
+ document.getElementById('runTab').classList.toggle('active',mode==='run');
+ loadSpaceSetting();
+}
 function applySpaceSupport(fields){
  const selected=!!selectedSpaceUrl(),supported=new Set(Array.isArray(fields)?fields:[]);
  const controls={prompt:'prompt',width:'width',height:'height',steps:'steps',guidance:'guidance',sampler:'sampler',scheduler:'scheduler',seed:'seed',randomizeSeed:'randomize_seed',genBudget:'gen_budget'};
  Object.entries(controls).forEach(([id,key])=>{const el=document.getElementById(id);if(!el)return;const disabled=selected&&!supported.has(key);el.disabled=disabled;const wrap=el.closest('.field');if(wrap)wrap.style.opacity=disabled?'.42':'';el.title=disabled?'Этот параметр отсутствует в выбранном Space':''});
  const loraPanel=document.getElementById('loraPanel');if(loraPanel){const disabled=selected&&!supported.has('loras');loraPanel.style.opacity=disabled?'.42':'';loraPanel.title=disabled?'Выбранный Space не принимает LoRA':'';loraPanel.querySelectorAll('input,button').forEach(el=>{el.disabled=disabled||el.disabled&&el.type==='range'})}
 }
-function loadSpaceSetting(){const input=document.getElementById('spaceUrl');if(input)input.value=selectedSpaceUrl();const status=document.getElementById('spaceStatus');if(status)status.textContent=selectedSpaceUrl()?'Выбран Space: '+selectedSpaceUrl():'Используется Space по умолчанию: JaxK49/Krea-2-Turbo_v2';let fields=[];try{fields=JSON.parse(localStorage.getItem('huggi_generation_space_fields')||'[]')}catch(e){}applySpaceSupport(fields)}
-async function inspectAndSaveSpace(){const input=document.getElementById('spaceUrl'),status=document.getElementById('spaceStatus'),url=input.value.trim();if(!url){alert('Вставь ссылку на Hugging Face Space.');return}status.textContent='Проверяем Space и анализируем его параметры…';try{const result=await apiFetch('/api/spaces/inspect','POST',{url});if(!result.ok||!result.compatible)throw new Error('Не удалось прочитать схему Space.');localStorage.setItem('huggi_generation_space_url',result.space_url);localStorage.setItem('huggi_generation_space_fields',JSON.stringify(result.supported_fields||[]));input.value=result.space_url;applySpaceSupport(result.supported_fields||[]);const inactive=(result.unsupported_fields||[]).length;status.textContent='Выбран: '+result.space_url+' · входов: '+result.input_count+' · неподдерживаемых настроек Huggi: '+inactive;alert('Space выбран. Huggi сопоставил доступные параметры; отсутствующие настройки отключены.')}catch(e){status.textContent='Проверка не пройдена';alert('Не удалось выбрать Space: '+e.message)}}
-function resetSpaceSelection(){localStorage.removeItem('huggi_generation_space_url');localStorage.removeItem('huggi_generation_space_fields');const input=document.getElementById('spaceUrl');if(input)input.value='';const status=document.getElementById('spaceStatus');if(status)status.textContent='Используется Space по умолчанию: JaxK49/Krea-2-Turbo_v2';applySpaceSupport([]);alert('Возвращён Space по умолчанию.')}
+function loadSpaceSetting(){
+ const mode=selectedSpaceMode(),key=mode==='run'?'huggi_run_space_url':'huggi_generation_space_url';
+ const fieldsKey=mode==='run'?'huggi_run_space_fields':'huggi_generation_space_fields';
+ const input=document.getElementById(mode==='run'?'runSpaceUrl':'wrapperSpaceUrl');
+ if(input){const saved=localStorage.getItem(key);if(saved)input.value=saved;}
+ const status=document.getElementById(mode==='run'?'runSpaceStatus':'wrapperSpaceStatus');
+ if(status)status.textContent=localStorage.getItem(key)?'Выбран Space: '+localStorage.getItem(key):(mode==='run'?'Новый Space ещё не проверен.':'Используется Space по умолчанию: JaxK49/Krea-2-Turbo_v2');
+ let fields=[];try{fields=JSON.parse(localStorage.getItem(fieldsKey)||'[]')}catch(e){}
+ applySpaceSupport(fields);
+}
+async function inspectAndSaveSpace(mode=selectedSpaceMode()){
+ const run=mode==='run',input=document.getElementById(run?'runSpaceUrl':'wrapperSpaceUrl'),status=document.getElementById(run?'runSpaceStatus':'wrapperSpaceStatus'),url=input.value.trim();
+ if(!url){alert('Вставь ссылку на Hugging Face Space.');return}
+ status.textContent='Проверяем Space и анализируем его API…';
+ try{
+  const result=await apiFetch('/api/spaces/inspect','POST',{url,api_mode:mode});
+  if(!result.ok||!result.compatible)throw new Error('Не удалось прочитать схему Space.');
+  const key=run?'huggi_run_space_url':'huggi_generation_space_url',fieldsKey=run?'huggi_run_space_fields':'huggi_generation_space_fields';
+  localStorage.setItem(key,result.space_url);localStorage.setItem(fieldsKey,JSON.stringify(result.supported_fields||[]));
+  input.value=result.space_url;
+  if(mode===selectedSpaceMode())applySpaceSupport(result.supported_fields||[]);
+  const inactive=(result.unsupported_fields||[]).length;
+  status.textContent='Выбран: '+result.space_url+' · входов: '+result.input_count+' · неподдерживаемых настроек: '+inactive;
+  alert('Space сохранён во вкладке '+(run?'«Новые Spaces · run»':'«Старые Spaces · wrapper»')+'.');
+ }catch(e){status.textContent='Проверка не пройдена';alert('Не удалось выбрать Space: '+e.message)}
+}
+function resetSpaceSelection(mode=selectedSpaceMode()){
+ const run=mode==='run',key=run?'huggi_run_space_url':'huggi_generation_space_url',fieldsKey=run?'huggi_run_space_fields':'huggi_generation_space_fields';
+ localStorage.removeItem(key);localStorage.removeItem(fieldsKey);
+ const input=document.getElementById(run?'runSpaceUrl':'wrapperSpaceUrl');if(input)input.value=run?'https://huggingface.co/spaces/SeanO12138/Krea-2-Turbo_v2-improved':'';
+ const status=document.getElementById(run?'runSpaceStatus':'wrapperSpaceStatus');if(status)status.textContent=run?'Новый Space ещё не проверен.':'Используется Space по умолчанию: JaxK49/Krea-2-Turbo_v2';
+ if(mode===selectedSpaceMode())applySpaceSupport([]);
+ alert(run?'Настройки нового Space сброшены.':'Возвращён старый Space по умолчанию.');
+}
 function agentKey(){return localStorage.getItem('huggi_agent_key')||''}
 function saveAgentKey(){const k=document.getElementById('agentKey').value.trim();if(!k){alert('Вставь API-ключ из Render.');return}localStorage.setItem('huggi_agent_key',k);document.getElementById('agentKey').value='';document.getElementById('agentConnection').textContent='Ключ сохранён';alert('Ключ сохранён на этом устройстве.');}
 async function apiFetch(path,method='GET',body=null){const key=agentKey();if(!key)throw new Error('Сначала добавь API-ключ в Настройках приложения.');const headers={'X-Huggi-Key':key,'Accept':'application/json'};if(body)headers['Content-Type']='application/json';const r=await fetch(AGENT_URL+path,{method,headers,body:body?JSON.stringify(body):undefined});if(!r.ok){let detail='HTTP '+r.status;try{const j=await r.json();detail=j.detail||detail}catch(e){}throw new Error(detail)}return await r.json()}
@@ -238,6 +291,6 @@ let generatedImages=[];
 function renderGallery(){const root=document.getElementById('galleryResults');if(!generatedImages.length){root.innerHTML='<div class="empty"><div class="big">▧</div><strong>Пока здесь пусто</strong><p>Создай первое изображение — оно появится здесь.</p></div>';return}root.innerHTML=generatedImages.map((item,i)=>'<div class="card"><img src="'+item.data_url+'" alt="Созданное изображение '+(i+1)+'" style="display:block;width:100%;height:auto;border-radius:12px"><div class="hint" style="margin-top:8px">Изображение '+(i+1)+'</div><button class="chip" style="margin-top:8px" onclick="downloadGenerated('+i+')">Сохранить изображение</button></div>').join('')}
 function downloadGenerated(i){const item=generatedImages[i];if(!item)return;if(!window.AndroidHuggi||typeof window.AndroidHuggi.saveImage!=='function'){alert('Сохранение доступно в Android-приложении Huggi.');return}const parts=String(item.data_url||'').split(',');if(parts.length<2){alert('Не удалось подготовить изображение для сохранения.');return}window.AndroidHuggi.saveImage(parts.slice(1).join(','),item.name||('huggi-'+(i+1)+'.png'))}
 function onHuggiSaveResult(success,message){if(success){const status=document.getElementById('generationStatus');if(status)status.textContent=message||'Изображение сохранено в галерею.';alert(message||'Изображение сохранено в галерею телефона.')}else{alert(message||'Не удалось сохранить изображение.')}}
-async function startGeneration(){const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}const button=document.querySelector('.primary'),status=document.getElementById('generationStatus');const width=Number(document.getElementById('width').value),height=Number(document.getElementById('height').value);if(!Number.isInteger(width)||!Number.isInteger(height)||width<512||width>1536||height<512||height>1536||width%64!==0||height%64!==0){alert('Ширина и высота должны быть от 512 до 1536 px и кратны 64.');return}const seedText=document.getElementById('seed').value.trim();const randomizeSeed=document.getElementById('randomizeSeed').checked;const body={prompt:p,width,height,steps:Number(document.getElementById('steps').value),guidance:Number(document.getElementById('guidance').value),sampler:document.getElementById('sampler').value,scheduler:document.getElementById('scheduler').value,seed:seedText===''?2:Number(seedText),randomize_seed:randomizeSeed,gen_budget:Number(document.getElementById('genBudget').value),loras:getSelectedLoras(),space_url:selectedSpaceUrl()||null};button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';status.innerHTML='<span>Отправляем запрос в Krea 2. Не закрывай приложение: генерация может занять несколько минут.</span>';try{const result=await apiFetch('/api/generate','POST',body);if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');generatedImages=result.images.concat(generatedImages).slice(0,20);renderGallery();status.innerHTML='<span>Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».</span>';showPage('gallery')}catch(e){status.innerHTML='<span>Ошибка: '+escapeHtml(e.message)+'</span>';alert('Не удалось создать изображение: '+e.message)}finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}}
+async function startGeneration(){const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}const button=document.querySelector('.primary'),status=document.getElementById('generationStatus');const width=Number(document.getElementById('width').value),height=Number(document.getElementById('height').value);if(!Number.isInteger(width)||!Number.isInteger(height)||width<512||width>1536||height<512||height>1536||width%64!==0||height%64!==0){alert('Ширина и высота должны быть от 512 до 1536 px и кратны 64.');return}const seedText=document.getElementById('seed').value.trim();const randomizeSeed=document.getElementById('randomizeSeed').checked;const body={prompt:p,width,height,steps:Number(document.getElementById('steps').value),guidance:Number(document.getElementById('guidance').value),sampler:document.getElementById('sampler').value,scheduler:document.getElementById('scheduler').value,seed:seedText===''?2:Number(seedText),randomize_seed:randomizeSeed,gen_budget:Number(document.getElementById('genBudget').value),loras:getSelectedLoras(),space_url:selectedSpaceUrl()||null,space_mode:selectedSpaceMode()};button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';status.innerHTML='<span>Отправляем запрос в Krea 2. Не закрывай приложение: генерация может занять несколько минут.</span>';try{const result=await apiFetch('/api/generate','POST',body);if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');generatedImages=result.images.concat(generatedImages).slice(0,20);renderGallery();status.innerHTML='<span>Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».</span>';showPage('gallery')}catch(e){status.innerHTML='<span>Ошибка: '+escapeHtml(e.message)+'</span>';alert('Не удалось создать изображение: '+e.message)}finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}}
 </script>
 </body></html>

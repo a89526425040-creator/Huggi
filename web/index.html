@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131c">
+<meta name="description" content="Huggi — рабочее пространство для генерации и редактирования изображений с ИИ.">
+<title>Huggi Web</title>
+<style>
+:root{color-scheme:dark;--bg:#10131c;--panel:#191e2b;--panel2:#222a3b;--muted:#9ba5ba;--text:#f7f8fc;--accent:#8064ff;--accent2:#a18cff;--line:#2b3345;--sidebar:250px}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+body{background:radial-gradient(ellipse at 75% -12%,#29234d 0,transparent 34%),var(--bg)}
+button,input,textarea,select{font:inherit}button{cursor:pointer}
+.shell{min-height:100vh;display:grid;grid-template-columns:var(--sidebar) minmax(0,1fr)}
+.sidebar{position:sticky;top:0;height:100vh;padding:22px 16px;background:#141925;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:26px}
+.brand{display:flex;align-items:center;gap:11px;padding:0 8px;font-size:23px;font-weight:850;letter-spacing:-.7px}.logo{width:39px;height:39px;border-radius:13px;background:linear-gradient(145deg,#a18cff,#6946e8);display:grid;place-items:center;box-shadow:0 6px 24px #7658ff55}.logo svg{width:22px}
+.nav{display:grid;gap:7px}.nav button{display:flex;align-items:center;gap:13px;width:100%;padding:12px 13px;border:1px solid transparent;border-radius:13px;background:transparent;color:#aab3c6;text-align:left;font-weight:650}.nav button.active{background:#2c2550;border-color:#55458f;color:#fff}.nav svg{width:19px;height:19px;flex:none}
+.sidebar-bottom{margin-top:auto}.user-card{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid var(--line);border-radius:14px;background:#191f2d}.avatar{width:36px;height:36px;border-radius:12px;background:#382c70;display:grid;place-items:center;font-weight:800}.user-card small{display:block;color:var(--muted);font-size:11px}
+main{min-width:0;padding:28px clamp(20px,4vw,58px) 48px;max-width:1500px;width:100%;margin:0 auto}
+.topbar{height:48px;display:flex;align-items:center;justify-content:space-between;margin-bottom:27px}.crumb{color:var(--muted);font-size:13px}.top-actions{display:flex;gap:9px;align-items:center}.icon-btn{width:40px;height:40px;border:1px solid var(--line);border-radius:13px;background:#1a2030;color:#dce0ec;display:grid;place-items:center}
+.page{display:none}.page.active{display:block}.page-head{margin:8px 0 24px}.page-head h1{font-size:clamp(27px,3vw,38px);line-height:1.15;letter-spacing:-1.2px;margin:0 0 8px}.sub{color:var(--muted);margin:0}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:20px;align-items:start}.stack{display:grid;gap:16px}.card{background:linear-gradient(155deg,#1b2130,#171c28);border:1px solid var(--line);border-radius:19px;padding:20px;box-shadow:0 12px 35px #0002}.label-row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:11px;font-weight:750}.hint{font-size:12px;color:var(--muted);font-weight:500}
+textarea,input,select{width:100%;color:var(--text);background:#111723;border:1px solid #333d52;border-radius:13px;padding:12px;outline:none}textarea{min-height:180px;resize:vertical;line-height:1.55}input{height:45px}select{height:45px}textarea:focus,input:focus,select:focus{border-color:#8064ff;box-shadow:0 0 0 3px #8064ff22}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.field label{display:block;color:#aab3c6;font-size:12px;margin:0 0 7px}.field{min-width:0}
+.primary{min-height:50px;width:100%;border:0;border-radius:14px;background:linear-gradient(100deg,#7657f6,#987bff);color:#fff;font-weight:800;box-shadow:0 10px 26px #795cff35}.secondary{min-height:42px;padding:0 15px;border:1px solid #414b64;border-radius:12px;background:#222a3b;color:#e9e9f4;font-weight:650}.muted{color:var(--muted)}
+.notice{display:flex;gap:11px;padding:13px 15px;border:1px solid #4b4273;background:#241f3d;border-radius:14px;color:#d8d0ff;font-size:13px}.notice svg{flex:none;margin-top:1px}
+.section-title{font-size:19px;font-weight:800;margin:0 0 5px}.section-sub{font-size:13px;color:var(--muted);margin:0 0 17px}
+.option-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}.option-row:last-child{border:0;padding-bottom:0}.option-row small{display:block;color:var(--muted);font-size:12px;margin-top:3px}
+.empty{border:1px dashed #3b455d;border-radius:17px;padding:42px 18px;text-align:center;color:var(--muted)}.empty .big{font-size:36px;margin-bottom:8px}
+.pill{display:inline-flex;align-items:center;padding:5px 9px;border-radius:20px;background:#2c2550;color:#c9bdff;font-size:11px;font-weight:700}
+.preview{min-height:300px;display:grid;place-items:center;background:linear-gradient(145deg,#171d2a,#111723);border:1px dashed #39445b;border-radius:16px;color:#7f8aa2;text-align:center;padding:25px}
+.mobile-brand{display:none}
+.bottom-nav{display:none}
+@media(max-width:1050px){.workspace{grid-template-columns:minmax(0,1fr) 270px}.sidebar{width:220px}.shell{grid-template-columns:220px minmax(0,1fr)}main{padding-left:25px;padding-right:25px}}
+@media(max-width:760px){.shell{display:block}.sidebar{display:none}main{padding:0 16px calc(92px + env(safe-area-inset-bottom));}.topbar{height:62px;margin:0 -16px 18px;padding:0 16px;background:#131824ee;border-bottom:1px solid var(--line)}.mobile-brand{display:flex;align-items:center;gap:9px;font-size:20px;font-weight:850}.mobile-brand .logo{width:32px;height:32px;border-radius:11px}.crumb{display:none}.workspace{grid-template-columns:1fr;gap:14px}.page-head{margin:18px 0 18px}.page-head h1{font-size:29px}.card{padding:16px;border-radius:17px}.textarea{min-height:140px}textarea{min-height:145px}.desktop-only{display:none!important}.bottom-nav{position:fixed;z-index:10;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:9px 10px calc(9px + env(safe-area-inset-bottom));background:#131824ed;backdrop-filter:blur(18px);border-top:1px solid #293144}.bottom-nav button{border:0;background:transparent;color:#8792a9;padding:5px 0 2px;display:grid;justify-items:center;gap:3px;font-size:10px}.bottom-nav button.active{color:#b7a8ff}.bottom-nav svg{width:20px;height:20px}.top-actions .user-label{display:none}}
+@media(max-width:420px){main{padding-left:12px;padding-right:12px}.topbar{margin-left:-12px;margin-right:-12px;padding:0 12px}.grid2{gap:9px}.card{padding:14px}.page-head h1{font-size:26px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+ <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg></div>Huggi</div>
+ <nav class="nav" aria-label="Основная навигация">
+  <button class="active" data-page="create"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать</button>
+  <button data-page="gallery"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>Галерея</button>
+  <button data-page="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>Чат</button>
+  <button data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg>Настройки</button>
+ </nav>
+ <div class="sidebar-bottom"><div class="user-card"><div class="avatar">?</div><div><strong>Гость</strong><small>Вход не выполнен</small></div></div></div>
+</aside>
+<main>
+ <div class="topbar"><div class="mobile-brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg></div>Huggi</div><div class="crumb">Рабочее пространство / <span id="crumbName">Создать</span></div><div class="top-actions"><span class="user-label muted">Публичная версия</span><button class="secondary" onclick="showPage('settings')">Войти / Регистрация</button></div></div>
+ <section class="page active" id="create">
+  <div class="page-head"><h1>Создай свою идею</h1><p class="sub">Опиши изображение — Huggi подготовит его к генерации.</p></div>
+  <div class="notice" style="margin-bottom:17px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><div><strong>Первый этап разработки</strong><br>Это адаптивная основа интерфейса. Регистрация, личные токены и генерация подключаются следующим этапом — секреты не хранятся в браузере.</div></div>
+  <div class="workspace">
+   <div class="stack">
+    <div class="card"><div class="label-row"><span>Твой запрос</span><span class="hint">PROMPT</span></div><textarea placeholder="Например: уютная кофейня в Париже после дождя, кинематографичный свет, фотореализм..." maxlength="2000"></textarea><div class="hint" style="text-align:right;margin-top:7px">До 2000 символов</div></div>
+    <div class="card"><div class="label-row"><span>Модель генерации</span><span class="pill">Личный аккаунт</span></div><div class="field"><label>Подключённый генератор</label><select disabled><option>Сначала войдите и подключите Hugging Face</option></select></div><div class="grid2" style="margin-top:14px"><div class="field"><label>Ширина</label><select disabled><option>1024 px</option></select></div><div class="field"><label>Высота</label><select disabled><option>1024 px</option></select></div></div></div>
+    <div class="card"><div class="label-row"><span>LoRA и дополнительные параметры</span><span class="hint">ADVANCED</span></div><p class="muted" style="font-size:13px;margin:0">Настройки станут доступны после подключения личного аккаунта и выбора совместимой модели.</p></div>
+    <button class="primary" disabled style="opacity:.55;cursor:not-allowed">Подключите аккаунт для генерации</button>
+   </div>
+   <aside class="stack desktop-only"><div class="card"><h2 class="section-title">Результат</h2><p class="section-sub">Здесь появятся созданные изображения.</p><div class="preview"><div><div style="font-size:35px;margin-bottom:8px">✧</div><strong>Твоё творчество начинается здесь</strong><p style="font-size:12px">После подключения генератора здесь появится результат.</p></div></div></div><div class="card"><h3 class="section-title">Быстрый старт</h3><div class="option-row"><div>1. Создай аккаунт<small>Личный профиль Huggi</small></div></div><div class="option-row"><div>2. Подключи Hugging Face<small>Твой собственный API-токен</small></div></div><div class="option-row"><div>3. Выбери модель<small>Доступные Spaces и параметры</small></div></div></div></aside>
+  </div>
+ </section>
+ <section class="page" id="gallery"><div class="page-head"><h1>Галерея</h1><p class="sub">Твоя история генераций будет храниться отдельно в твоём аккаунте.</p></div><div class="card"><div class="empty"><div class="big">▧</div><strong>Пока здесь пусто</strong><p>Войди в аккаунт и создай первое изображение.</p></div></div></section>
+ <section class="page" id="chat"><div class="page-head"><h1>ИИ-чат</h1><p class="sub">Общение с подключёнными моделями Huggi.</p></div><div class="card"><div class="empty"><div class="big">✧</div><strong>Чат появится после подключения аккаунта</strong><p>История диалогов будет личной и недоступной другим пользователям.</p></div></div></section>
+ <section class="page" id="settings"><div class="page-head"><h1>Настройки</h1><p class="sub">Аккаунт, личные подключения и параметры интерфейса.</p></div><div class="stack" style="max-width:760px"><div class="card"><h2 class="section-title">Аккаунт Huggi</h2><p class="section-sub">Регистрация и вход будут доступны после подключения сервиса авторизации.</p><div class="grid2"><button class="secondary" disabled>Войти</button><button class="primary" disabled>Создать аккаунт</button></div></div><div class="card"><h2 class="section-title">Личные API-подключения</h2><p class="section-sub">Токены будут принадлежать только тебе. Другие пользователи не смогут увидеть или использовать их.</p><div class="option-row"><div><strong>Hugging Face — генерация</strong><small>Личный токен для запуска выбранных Spaces</small></div><span class="pill">Не подключено</span></div><div class="option-row"><div><strong>Hugging Face — библиотека LoRA</strong><small>Личный доступ к твоим моделям и файлам</small></div><span class="pill">Не подключено</span></div></div><div class="card"><h2 class="section-title">Внешний вид</h2><div class="option-row"><div><strong>Тема</strong><small>Тёмная тема Huggi</small></div><span class="pill">Dark</span></div><div class="option-row"><div><strong>Язык</strong><small>Русский / English</small></div><span class="pill">Русский</span></div></div></div></section>
+</main>
+</div>
+<nav class="bottom-nav" aria-label="Мобильная навигация">
+ <button class="active" data-page="create"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать</button>
+ <button data-page="gallery"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>Галерея</button>
+ <button data-page="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>Чат</button>
+ <button data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg>Настройки</button>
+</nav>
+<script>
+const labels={create:"Создать",gallery:"Галерея",chat:"Чат",settings:"Настройки"};
+function showPage(name){document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id===name));document.querySelectorAll("[data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===name));document.getElementById("crumbName").textContent=labels[name]||"Создать";window.scrollTo({top:0,behavior:"instant"});}
+document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.page)));
+</script>
+</body>
+</html>

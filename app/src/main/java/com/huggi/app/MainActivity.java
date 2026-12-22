@@ -16,6 +16,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.OutputStream;
+import java.util.Locale;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.UUID;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_WRITE_STORAGE = 4107;
@@ -61,8 +65,11 @@ public class MainActivity extends Activity {
             try {
                 byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
                 String mime = name.toLowerCase().endsWith(".jpg") || name.toLowerCase().endsWith(".jpeg") ? "image/jpeg" : "image/png";
+                String extension = mime.equals("image/jpeg") ? ".jpg" : ".png";
+                String base = name.replaceAll("(?i)\\.(png|jpe?g)$", "");
+                String uniqueName = base + "_" + new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date()) + "_" + UUID.randomUUID().toString().substring(0, 8) + extension;
                 ContentValues values = new ContentValues();
-                values.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, uniqueName);
                 values.put(MediaStore.Images.Media.MIME_TYPE, mime);
                 if (Build.VERSION.SDK_INT >= 29) {
                     values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Huggi");
@@ -70,7 +77,7 @@ public class MainActivity extends Activity {
                 }
                 Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
                 if (uri == null) throw new Exception("Android не создал файл изображения.");
-                try (OutputStream output = getContentResolver().openOutputStream(uri)) {
+                try (OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
                     if (output == null) throw new Exception("Не удалось открыть файл для записи.");
                     output.write(bytes);
                     output.flush();
@@ -82,7 +89,7 @@ public class MainActivity extends Activity {
                 }
                 reportSave(true, "Изображение сохранено в галерею · Pictures/Huggi");
             } catch (Exception e) {
-                reportSave(false, "Ошибка сохранения: " + e.getMessage());
+                reportSave(false, "Ошибка сохранения: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
             }
         }).start();
     }

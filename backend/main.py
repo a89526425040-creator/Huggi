@@ -370,7 +370,7 @@ def _adapt_gradio_inputs(base_data, config, dependency):
         result.append(value)
     return result, supported
 
-def _inspect_generation_space(base: str):
+def _inspect_generation_space(base: str, api_mode: str = "wrapper"):
     import json
     import urllib.request
 
@@ -385,6 +385,26 @@ def _inspect_generation_space(base: str):
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Не удалось открыть Space ({type(exc).__name__})") from None
     dependencies = config.get("dependencies", [])
+    if api_mode == "run":
+        # The newer SeanO12138 Space exposes its public generation function as
+        # /preview rather than the legacy generate_wrapper function.
+        dep = next(
+            (item for item in dependencies if str(item.get("api_name") or "").strip("/").lower() == "preview"),
+            None,
+        )
+        if dep is None:
+            raise HTTPException(status_code=422, detail="В новом Space не найден endpoint /preview")
+        input_count = len(dep.get("inputs") or [])
+        if input_count != 24:
+            raise HTTPException(status_code=422, detail=f"Неподдерживаемая схема /preview: ожидалось 24 входа, найдено {input_count}")
+        return {
+            "ok": True, "space_url": base, "api_name": dep.get("api_name"),
+            "fn_index": dep.get("id"), "input_count": input_count,
+            "compatible": True, "api_mode": "run",
+            "supported_fields": ["prompt", "seed", "randomize_seed"],
+            "unsupported_fields": sorted(set(_HUGGI_FIELD_KEYS) - {"prompt", "seed", "randomize_seed"}),
+            "notice": "Встроенные LoRA Space отключены. Пользовательские LoRA будут проверены отдельно перед генерацией.",
+        }
     dep = next(
         (item for item in dependencies if "generate_wrapper" in str(item.get("api_name") or "").lower()),
         None,
@@ -397,20 +417,24 @@ def _inspect_generation_space(base: str):
     return {
         "ok": True, "space_url": base, "api_name": dep.get("api_name"),
         "fn_index": dep.get("id"), "input_count": input_count,
-        "compatible": True, "supported_fields": sorted(supported),
+        "compatible": True, "api_mode": "wrapper",
+        "supported_fields": sorted(supported),
         "unsupported_fields": sorted(set(_HUGGI_FIELD_KEYS) - supported),
     }
 
 
 class SpaceInspectRequest(BaseModel):
     url: str
+    api_mode: str = "wrapper"
 
 
 @app.post("/api/spaces/inspect")
 def inspect_generation_space(payload: SpaceInspectRequest, x_huggi_key: Optional[str] = Header(default=None)):
     require_app_key(x_huggi_key)
+    if payload.api_mode not in ("wrapper", "run"):
+        raise HTTPException(status_code=400, detail="Неизвестный режим Space")
     base = _resolve_space_base(payload.url)
-    return _inspect_generation_space(base)
+    return _inspect_generation_space(base, payload.api_mode)
 
 
 

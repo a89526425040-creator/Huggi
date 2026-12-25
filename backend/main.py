@@ -591,6 +591,7 @@ class GenerateRequest(BaseModel):
     gen_budget: int = 0
     loras: list[dict] = []
     space_url: Optional[str] = None
+    space_mode: str = "wrapper"
 
 
 @app.post("/api/generate")
@@ -641,6 +642,14 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         raise HTTPException(status_code=400, detail="Seed должен быть от 0 до 4294967295")
     seed = int(payload.seed) if payload.seed is not None else 2
     randomize = bool(payload.randomize_seed) or payload.seed is None
+
+    if payload.space_mode not in ("wrapper", "run"):
+        raise HTTPException(status_code=400, detail="Неизвестный режим Space")
+    if payload.space_mode == "run" and payload.loras:
+        raise HTTPException(
+            status_code=422,
+            detail="Новый Space /preview не предоставляет вход для пользовательских LoRA Huggi. Удали выбранные LoRA или выбери старый Space."
+        )
 
     lora_rows = []
     for item in payload.loras[:20]:
@@ -717,10 +726,11 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         # upstream signature has changed; this prevents silently mis-mapped controls.
         live_config = request_json("/config")
         dependencies = live_config.get("dependencies", [])
+        target_endpoint = "preview" if payload.space_mode == "run" else "generate_wrapper"
         generation_dependency = next(
             (
                 dep for dep in dependencies
-                if "generate_wrapper" in str(dep.get("api_name") or "").lower()
+                if str(dep.get("api_name") or "").strip("/").lower() == target_endpoint
             ),
             None,
         )
@@ -731,7 +741,7 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
                 if dep.get("api_name")
             ]
             raise RuntimeError(
-                "Новая версия Space не содержит ожидаемый generate_wrapper endpoint. "
+                f"В выбранном Space не найден endpoint {target_endpoint}. "
                 "Доступные endpoints: " + ", ".join(available[:30])
             )
         fn_index = generation_dependency.get("id")
@@ -740,6 +750,12 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency)
         if not data:
             raise RuntimeError("В выбранном Space нет входных параметров для генерации.")
+        if "prompt" not in supported_fields:
+            raise RuntimeError("В Space не удалось определить поле prompt; генерация остановлена, чтобы не отправить промпт не в тот параметр.")
+        if payload.space_mode == "run":
+            # The /preview endpoint does not expose Huggi's custom LoRA table,
+            # checkpoint, size, sampler or steps controls. Those inputs retain
+            # their own Gradio defaults; only prompt/seed controls are mapped.
 
         joined = request_json("/gradio_api/queue/join", {
             "data": data,
@@ -784,10 +800,24 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
             raise RuntimeError("Krea 2 generation error: " + json.dumps(detail, ensure_ascii=False)[:2000])
 
         output_data = ((completed.get("output") or {}).get("data") or [])
-        gallery = output_data[0] if output_data else []
+
+        def collect_image_entries(value, found):
+            if isinstance(value, dict):
+                candidate = value.get("image") if isinstance(value.get("image"), dict) else value
+                if isinstance(candidate, dict) and (candidate.get("url") or candidate.get("path")):
+                    found.append((value, candidate))
+                    return
+                for child in value.values():
+                    collect_image_entries(child, found)
+            elif isinstance(value, list):
+                for child in value:
+                    collect_image_entries(child, found)
+
+        found_images = []
+        collect_image_entries(output_data, found_images)
         images = []
-        for entry in gallery or []:
-            image_data = entry.get("image", entry) if isinstance(entry, dict) else {}
+        seen_sources = set()
+        for entry, image_data in found_images:
             image_url = image_data.get("url")
             image_path = image_data.get("path")
             source = image_url
@@ -795,6 +825,9 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
                 source = base + "/gradio_api/file=" + urllib.parse.quote(str(image_path), safe="/")
             if not source:
                 continue
+            if source in seen_sources:
+                continue
+            seen_sources.add(source)
             if source.startswith("/"):
                 source = base + source
             if not source.startswith(base + "/"):
@@ -823,8 +856,8 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         return {
             "ok": True,
             "images": images,
-            "status": output_data[1] if len(output_data) > 1 else "Готово",
-            "seed": output_data[2] if len(output_data) > 2 else seed,
+            "status": "Готово",
+            "seed": seed,
         }
     except HTTPException:
         raise

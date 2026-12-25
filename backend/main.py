@@ -306,11 +306,27 @@ def _huggi_key_for_component(component):
                 return key
     return None
 
+def _first_text_input_position(dependency, components):
+    """Fallback for Gradio Spaces whose component labels are omitted from /config."""
+    for position, component_id in enumerate(dependency.get("inputs") or []):
+        component = components.get(component_id, {})
+        kind = str(component.get("type") or "").lower()
+        if kind in ("textbox", "text", "textarea") or "textbox" in kind:
+            return position
+    return None
+
 def _supported_huggi_fields(dependency, components):
     supported = set()
-    for component_id in dependency.get("inputs") or []:
+    inputs = dependency.get("inputs") or []
+    prompt_position = _first_text_input_position(dependency, components)
+    for position, component_id in enumerate(inputs):
         component = components.get(component_id, {})
         key = _huggi_key_for_component(component)
+        # Some Gradio 5 Spaces omit labels from component props. In this Space
+        # the first text input is the positive prompt; later text inputs are
+        # edit instructions/context and must retain their defaults.
+        if key is None and position == prompt_position:
+            key = "prompt"
         if key:
             supported.add(key)
     return supported
@@ -356,9 +372,12 @@ def _adapt_gradio_inputs(base_data, config, dependency):
 
     result = []
     supported = set()
+    prompt_position = _first_text_input_position(dependency, components)
     for position, component_id in enumerate(dependency.get("inputs") or []):
         component = components.get(component_id, {})
         key = _huggi_key_for_component(component)
+        if key is None and position == prompt_position:
+            key = "prompt"
         if key:
             supported.add(key)
             value = values_by_key.get(key)

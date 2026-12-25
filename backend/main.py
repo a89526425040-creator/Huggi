@@ -276,7 +276,10 @@ _HUGGI_FIELD_KEYS = {
 }
 
 _HUGGI_PARAM_ALIASES = {
-    "prompt": ("positive prompt", "text prompt", "description", "prompt"),\n    "mode": ("mode", "模式"),\n    "edit_prompt": ("edit prompt", "editing instruction", "编辑指令"),\n    "context": ("context", "语境"),
+    "prompt": ("positive prompt", "text prompt", "description", "prompt"),
+    "mode": ("mode", "模式"),
+    "edit_prompt": ("edit prompt", "editing instruction", "编辑指令"),
+    "context": ("context", "语境"),
     "width": ("width", "image width", "resolution width"),
     "height": ("height", "image height", "resolution height"),
     "steps": ("steps", "step", "inference steps", "sampling steps", "number of steps"),
@@ -318,13 +321,13 @@ def _first_text_input_position(dependency, components):
 def _supported_huggi_fields(dependency, components, api_mode="wrapper"):
     supported = set()
     inputs = dependency.get("inputs") or []
+    if api_mode == "run":
+        # The public /preview schema positions are confirmed from the Space OpenAPI.
+        return {"mode", "prompt", "edit_prompt", "seed", "randomize_seed", "context"}
     prompt_position = _first_text_input_position(dependency, components)
     for position, component_id in enumerate(inputs):
         component = components.get(component_id, {})
         key = _huggi_key_for_component(component)
-        # Some Gradio 5 Spaces omit labels from component props. In this Space
-        # the first text input is the positive prompt; later text inputs are
-        # edit instructions/context and must retain their defaults.
         if key is None and position == prompt_position:
             key = "prompt"
         if key:

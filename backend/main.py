@@ -353,8 +353,23 @@ def _default_for_gradio_component(component):
     return None
 
 def _adapt_gradio_inputs(base_data, config, dependency, api_mode="wrapper", run_values=None):
-    """Build the positional Gradio payload from live component IDs, not a fixed input count."""
+    """Build positional Gradio payloads using the live Space component schema."""
     components = {item.get("id"): item for item in config.get("components", []) if isinstance(item, dict)}
+    inputs = dependency.get("inputs") or []
+    if api_mode == "run":
+        # Confirmed /preview positions: mode, prompt, edit instruction, seed,
+        # random-seed toggle, 18 private LoRA sliders, then context.
+        if not isinstance(run_values, list) or len(run_values) != 24:
+            raise RuntimeError("Для нового Space не подготовлены все 24 подтверждённых значения /preview.")
+        result = []
+        for position, component_id in enumerate(inputs):
+            component = components.get(component_id, {})
+            if position < len(run_values):
+                result.append(run_values[position])
+            else:
+                result.append(_default_for_gradio_component(component))
+        return result, {"mode", "prompt", "edit_prompt", "seed", "randomize_seed", "context"}
+
     values_by_key = {
         "mode": base_data[0], "prompt": base_data[1], "edit_prompt": base_data[2],
         "image": base_data[3], "image2": base_data[4], "width": base_data[5],
@@ -366,14 +381,13 @@ def _adapt_gradio_inputs(base_data, config, dependency, api_mode="wrapper", run_
         "custom_base_filename": base_data[20], "custom_base_revision": base_data[21],
         "loras": base_data[22], "num_images": base_data[23], "gallery": base_data[24],
     }
-    # Keep catalog slider values available for spaces that expose those controls.
     for index, value in enumerate(base_data[25:]):
         values_by_key["lora_slider_" + str(index + 1)] = value
 
     result = []
     supported = set()
     prompt_position = _first_text_input_position(dependency, components)
-    for position, component_id in enumerate(dependency.get("inputs") or []):
+    for position, component_id in enumerate(inputs):
         component = components.get(component_id, {})
         key = _huggi_key_for_component(component)
         if key is None and position == prompt_position:
@@ -381,8 +395,7 @@ def _adapt_gradio_inputs(base_data, config, dependency, api_mode="wrapper", run_
         if key:
             supported.add(key)
             value = values_by_key.get(key)
-        elif len(dependency.get("inputs") or []) == len(base_data):
-            # Positional fallback is safe only for the exact known legacy signature.
+        elif len(inputs) == len(base_data):
             value = base_data[position]
         else:
             value = _default_for_gradio_component(component)
@@ -750,7 +763,15 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         fn_index = generation_dependency.get("id")
         if not isinstance(fn_index, int):
             raise RuntimeError("Space returned an invalid generation function ID")
-        if payload.space_mode == "run":\n            if payload.mode not in ("text2image", "edit"):\n                raise RuntimeError("Неизвестный режим /preview.")\n            if payload.mode == "edit":\n                raise RuntimeError("Режим Edit пока не подключён: требуется подтвердить и передать входное изображение API.")\n            run_values = [payload.mode, prompt, payload.edit_prompt or "", seed, randomize] + [0.0] * 18 + [payload.context or ""]\n            data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency, api_mode="run", run_values=run_values)\n        else:\n            data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency)
+        if payload.space_mode == "run":
+            if payload.mode not in ("text2image", "edit"):
+                raise RuntimeError("Неизвестный режим /preview.")
+            if payload.mode == "edit":
+                raise RuntimeError("Режим Edit пока не подключён: требуется подтвердить и передать входное изображение API.")
+            run_values = [payload.mode, prompt, payload.edit_prompt or "", seed, randomize] + [0.0] * 18 + [payload.context or ""]
+            data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency, api_mode="run", run_values=run_values)
+        else:
+            data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency)
         if not data:
             raise RuntimeError("В выбранном Space нет входных параметров для генерации.")
         if "prompt" not in supported_fields:

@@ -271,12 +271,12 @@ def _resolve_space_base(raw_url: Optional[str] = None) -> str:
 
 
 _HUGGI_FIELD_KEYS = {
-    "prompt", "width", "height", "steps", "guidance", "sampler",
+    "prompt", "mode", "edit_prompt", "context", "width", "height", "steps", "guidance", "sampler",
     "scheduler", "seed", "randomize_seed", "gen_budget", "loras",
 }
 
 _HUGGI_PARAM_ALIASES = {
-    "prompt": ("positive prompt", "text prompt", "description", "prompt"),
+    "prompt": ("positive prompt", "text prompt", "description", "prompt"),\n    "mode": ("mode", "模式"),\n    "edit_prompt": ("edit prompt", "editing instruction", "编辑指令"),\n    "context": ("context", "语境"),
     "width": ("width", "image width", "resolution width"),
     "height": ("height", "image height", "resolution height"),
     "steps": ("steps", "step", "inference steps", "sampling steps", "number of steps"),
@@ -315,7 +315,7 @@ def _first_text_input_position(dependency, components):
             return position
     return None
 
-def _supported_huggi_fields(dependency, components):
+def _supported_huggi_fields(dependency, components, api_mode="wrapper"):
     supported = set()
     inputs = dependency.get("inputs") or []
     prompt_position = _first_text_input_position(dependency, components)
@@ -352,7 +352,7 @@ def _default_for_gradio_component(component):
     # Gradio file/image inputs accept null when no file is supplied.
     return None
 
-def _adapt_gradio_inputs(base_data, config, dependency):
+def _adapt_gradio_inputs(base_data, config, dependency, api_mode="wrapper", run_values=None):
     """Build the positional Gradio payload from live component IDs, not a fixed input count."""
     components = {item.get("id"): item for item in config.get("components", []) if isinstance(item, dict)}
     values_by_key = {
@@ -415,7 +415,7 @@ def _inspect_generation_space(base: str, api_mode: str = "wrapper"):
             raise HTTPException(status_code=422, detail="В новом Space не найден endpoint /preview")
         input_count = len(dep.get("inputs") or [])
         components = {item.get("id"): item for item in config.get("components", []) if isinstance(item, dict)}
-        supported = _supported_huggi_fields(dep, components)
+        supported = _supported_huggi_fields(dep, components, api_mode="run")
         if "prompt" not in supported:
             raise HTTPException(status_code=422, detail="Endpoint /preview найден, но не удалось определить поле prompt по схеме Space")
         return {
@@ -747,7 +747,7 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         fn_index = generation_dependency.get("id")
         if not isinstance(fn_index, int):
             raise RuntimeError("Space returned an invalid generation function ID")
-        data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency)
+        if payload.space_mode == "run":\n            if payload.mode not in ("text2image", "edit"):\n                raise RuntimeError("Неизвестный режим /preview.")\n            if payload.mode == "edit":\n                raise RuntimeError("Режим Edit пока не подключён: требуется подтвердить и передать входное изображение API.")\n            run_values = [payload.mode, prompt, payload.edit_prompt or "", seed, randomize] + [0.0] * 18 + [payload.context or ""]\n            data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency, api_mode="run", run_values=run_values)\n        else:\n            data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency)
         if not data:
             raise RuntimeError("В выбранном Space нет входных параметров для генерации.")
         if "prompt" not in supported_fields:

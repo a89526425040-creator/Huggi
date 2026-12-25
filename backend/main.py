@@ -615,7 +615,7 @@ class GenerateRequest(BaseModel):
 
 @app.post("/api/generate")
 def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header(default=None)):
-    """Run Krea 2 through its authenticated Gradio queue and return generated images."""
+    """Route legacy wrapper and the dedicated SeanO12138 /preview payload through the authenticated Gradio queue."""
     import base64
     import json
     import time

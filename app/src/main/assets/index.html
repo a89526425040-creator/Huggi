@@ -54,6 +54,10 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
 #imageViewer.open{display:flex}#viewerImage{max-width:100vw;max-height:100vh;width:auto;height:auto;object-fit:contain;transform-origin:center;user-select:none;-webkit-user-drag:none;touch-action:none}
 .viewerTop{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;z-index:2;pointer-events:none}.viewerTop button,.viewerBottom button{pointer-events:auto;border:1px solid #ffffff44;background:#171923dd;color:white;border-radius:13px;min-width:44px;height:44px;font-size:21px}
 .viewerBottom{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));display:flex;gap:12px;z-index:2}.viewerHint{position:absolute;bottom:calc(76px + env(safe-area-inset-bottom));color:#ddd;font-size:12px;text-align:center}
+
+#runCreateInterface .chat-model-select{margin:0;padding:12px}
+#runCreateInterface textarea,#runCreateInterface input,#runCreateInterface select{width:100%}
+#runCreateInterface .field input{height:46px;background:#111723;border:1px solid #333d52;border-radius:12px;padding:0 11px}
 </style>
 </head>
 <body>
@@ -64,7 +68,7 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
 </header>
 <main>
 <section class="page active" id="home">
- <h1>Создай свою идею</h1><p class="sub">Опиши изображение — Huggi подготовит его к генерации.</p>
+ <div id="wrapperCreateInterface">\n <h1>Создай свою идею</h1><p class="sub">Опиши изображение — Huggi подготовит его к генерации.</p>
  <div class="card">
   <div class="labelrow"><span>Твой запрос</span><span class="hint">Prompt</span></div>
   <textarea id="prompt" maxlength="2000" placeholder="Например: уютная кофейня в Париже после дождя, кинематографичный свет, фотореализм..."></textarea>
@@ -127,7 +131,44 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
   </div>
  </div>
  <button class="primary" onclick="startGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
- <div id="generationStatus" class="note" role="status"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>Генерация выполняется через твой второй аккаунт Hugging Face. Первый запуск может занять некоторое время.</span></div>
+ <div id="generationStatus" class="note" role="status"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>Генерация выполняется через твой второй аккаунт Hugging Face. Первый запуск может занять некоторое время.</span></div>\n </div>\n
+ <div id="runCreateInterface" style="display:none">
+  <h1>Krea 2 Turbo</h1><p class="sub">Интерфейс генерации для выбранного нового Space.</p>
+  <div class="card">
+   <div class="labelrow"><span>Режим работы</span><span class="hint">API /preview</span></div>
+   <select id="runMode" class="chat-model-select" onchange="updateRunMode()">
+    <option value="text2image" selected>Text to Image — генерация по описанию</option>
+    <option value="edit" disabled>Edit — ожидает подтверждения входа изображения</option>
+   </select>
+   <p class="hint">Редактирование включим после проверки поля загрузки исходного изображения в API. Пока доступна генерация из текста.</p>
+  </div>
+  <div class="card">
+   <div class="labelrow"><span>Промпт</span><span class="hint">Prompt</span></div>
+   <textarea id="runPrompt" maxlength="2000" placeholder="Опиши изображение..." style="min-height:150px"></textarea>
+   <div class="counter"><span id="runCount">0</span> / 2000</div>
+  </div>
+  <div class="card">
+   <div class="labelrow"><span>Seed</span><span class="hint">Воспроизводимость результата</span></div>
+   <div class="field"><label for="runSeed">Числовое значение</label><input id="runSeed" type="number" min="0" max="4294967295" step="1" value="2"></div>
+   <label style="display:flex;align-items:center;gap:9px;margin-top:12px"><input id="runRandomSeed" type="checkbox" checked onchange="document.getElementById('runSeed').disabled=this.checked"> Случайный seed при каждой генерации</label>
+  </div>
+  <div class="card">
+   <div class="labelrow"><span>Контекст изображения</span><span class="hint">Context</span></div>
+   <select id="runContext" class="chat-model-select">
+    <option value="">Без дополнительного контекста</option>
+    <option value="Fine art nude photography.">Fine art photography</option>
+    <option value="A figure study, life-drawing reference.">Figure study / учебный рисунок</option>
+    <option value="A classical sculpture pose, in the spirit of a museum marble statue.">Классическая скульптура</option>
+    <option value="Editorial fashion photography.">Editorial fashion</option>
+    <option value="Documentary-style photograph.">Документальная фотография</option>
+    <option value="A cinematic film still.">Кинематографичный кадр</option>
+   </select>
+   <p class="hint">Варианты соответствуют значениям контекста, объявленным API Space.</p>
+  </div>
+  <button class="primary" id="runGenerateButton" onclick="startRunGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
+  <div id="runGenerationStatus" class="note" role="status"><span>Генерация через SeanO12138/Krea-2-Turbo_v2-improved.</span></div>
+ </div>
+
 </section>
 <section class="page" id="chat">
  <h2 class="sectiontitle">Чат с Gemini</h2>
@@ -191,7 +232,7 @@ chips('styles');
 const AGENT_URL='https://huggi-agent.onrender.com';
 let loraData=[];
 function selectedSpaceMode(){return localStorage.getItem('huggi_generation_space_mode')||'wrapper'}
-function selectedSpaceUrl(){const mode=selectedSpaceMode();return localStorage.getItem(mode==='run'?'huggi_run_space_url':'huggi_generation_space_url')||''}
+function selectedSpaceUrl(){const mode=selectedSpaceMode();return localStorage.getItem(mode==='run'?'huggi_run_space_url':'huggi_generation_space_url')||(mode==='run'?'https://huggingface.co/spaces/SeanO12138/Krea-2-Turbo_v2-improved':'')}
 function selectSpaceTab(mode){
  localStorage.setItem('huggi_generation_space_mode',mode);
  document.getElementById('wrapperSpacePanel').style.display=mode==='wrapper'?'':'none';
@@ -312,6 +353,28 @@ function zoomViewer(f){viewerScale=Math.max(1,Math.min(6,viewerScale*f));if(view
 
 function downloadGenerated(i){const item=generatedImages[i];if(!item)return;if(!window.AndroidHuggi||typeof window.AndroidHuggi.saveImage!=='function'){alert('Сохранение доступно в Android-приложении Huggi.');return}const parts=String(item.data_url||'').split(',');if(parts.length<2){alert('Не удалось подготовить изображение для сохранения.');return}window.AndroidHuggi.saveImage(parts.slice(1).join(','),item.name||('huggi-'+(i+1)+'.png'))}
 function onHuggiSaveResult(success,message){if(success){const status=document.getElementById('generationStatus');if(status)status.textContent=message||'Изображение сохранено в галерею.';alert(message||'Изображение сохранено в галерею телефона.')}else{alert(message||'Не удалось сохранить изображение.')}}
-async function startGeneration(){const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}const button=document.querySelector('.primary'),status=document.getElementById('generationStatus');const width=Number(document.getElementById('width').value),height=Number(document.getElementById('height').value);if(!Number.isInteger(width)||!Number.isInteger(height)||width<512||width>1536||height<512||height>1536||width%64!==0||height%64!==0){alert('Ширина и высота должны быть от 512 до 1536 px и кратны 64.');return}const seedText=document.getElementById('seed').value.trim();const randomizeSeed=document.getElementById('randomizeSeed').checked;const body={prompt:p,width,height,steps:Number(document.getElementById('steps').value),guidance:Number(document.getElementById('guidance').value),sampler:document.getElementById('sampler').value,scheduler:document.getElementById('scheduler').value,seed:seedText===''?2:Number(seedText),randomize_seed:randomizeSeed,gen_budget:Number(document.getElementById('genBudget').value),loras:getSelectedLoras(),space_url:selectedSpaceUrl()||null,space_mode:selectedSpaceMode()};button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';status.innerHTML='<span>Отправляем запрос в Krea 2. Не закрывай приложение: генерация может занять несколько минут.</span>';try{const result=await apiFetch('/api/generate','POST',body);if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');generatedImages=result.images.concat(generatedImages).slice(0,20);renderGallery();status.innerHTML='<span>Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».</span>';showPage('gallery')}catch(e){status.innerHTML='<span>Ошибка: '+escapeHtml(e.message)+'</span>';alert('Не удалось создать изображение: '+e.message)}finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}}
-</script>
+async function startGeneration(){if(selectedSpaceMode()==='run'){return startRunGeneration()}const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}const button=document.querySelector('.primary'),status=document.getElementById('generationStatus');const width=Number(document.getElementById('width').value),height=Number(document.getElementById('height').value);if(!Number.isInteger(width)||!Number.isInteger(height)||width<512||width>1536||height<512||height>1536||width%64!==0||height%64!==0){alert('Ширина и высота должны быть от 512 до 1536 px и кратны 64.');return}const seedText=document.getElementById('seed').value.trim();const randomizeSeed=document.getElementById('randomizeSeed').checked;const body={prompt:p,width,height,steps:Number(document.getElementById('steps').value),guidance:Number(document.getElementById('guidance').value),sampler:document.getElementById('sampler').value,scheduler:document.getElementById('scheduler').value,seed:seedText===''?2:Number(seedText),randomize_seed:randomizeSeed,gen_budget:Number(document.getElementById('genBudget').value),loras:getSelectedLoras(),space_url:selectedSpaceUrl()||null,space_mode:selectedSpaceMode()};button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';status.innerHTML='<span>Отправляем запрос в Krea 2. Не закрывай приложение: генерация может занять несколько минут.</span>';try{const result=await apiFetch('/api/generate','POST',body);if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');generatedImages=result.images.concat(generatedImages).slice(0,20);renderGallery();status.innerHTML='<span>Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».</span>';showPage('gallery')}catch(e){status.innerHTML='<span>Ошибка: '+escapeHtml(e.message)+'</span>';alert('Не удалось создать изображение: '+e.message)}finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}}
+
+async function startRunGeneration(){
+ const prompt=document.getElementById('runPrompt').value.trim();
+ if(!prompt){alert('Сначала введи промпт.');document.getElementById('runPrompt').focus();return}
+ const seedText=document.getElementById('runSeed').value.trim();
+ const randomize=document.getElementById('runRandomSeed').checked;
+ const seed=seedText===''?2:Number(seedText);
+ if(!Number.isInteger(seed)||seed<0||seed>4294967295){alert('Seed должен быть от 0 до 4294967295.');return}
+ const button=document.getElementById('runGenerateButton'),status=document.getElementById('runGenerationStatus');
+ const body={prompt,mode:'text2image',edit_prompt:'',context:document.getElementById('runContext').value,seed,randomize_seed:randomize,space_url:selectedSpaceUrl(),space_mode:'run',loras:[]};
+ button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';
+ status.textContent='Отправляем запрос в новый Space. Генерация может занять несколько минут.';
+ try{
+  const result=await apiFetch('/api/generate','POST',body);
+  if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');
+  generatedImages=result.images.concat(generatedImages).slice(0,20);renderGallery();
+  status.textContent='Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».';
+  showPage('gallery');
+ }catch(e){status.textContent='Ошибка: '+e.message;alert('Не удалось создать изображение: '+e.message)}
+ finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}
+}
+document.getElementById('runPrompt').addEventListener('input',e=>document.getElementById('runCount').textContent=e.target.value.length);
+\n</script>
 </body></html>

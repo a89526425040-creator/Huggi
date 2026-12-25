@@ -395,15 +395,17 @@ def _inspect_generation_space(base: str, api_mode: str = "wrapper"):
         if dep is None:
             raise HTTPException(status_code=422, detail="В новом Space не найден endpoint /preview")
         input_count = len(dep.get("inputs") or [])
-        if input_count != 24:
-            raise HTTPException(status_code=422, detail=f"Неподдерживаемая схема /preview: ожидалось 24 входа, найдено {input_count}")
+        components = {item.get("id"): item for item in config.get("components", []) if isinstance(item, dict)}
+        supported = _supported_huggi_fields(dep, components)
+        if "prompt" not in supported:
+            raise HTTPException(status_code=422, detail="Endpoint /preview найден, но не удалось определить поле prompt по схеме Space")
         return {
             "ok": True, "space_url": base, "api_name": dep.get("api_name"),
             "fn_index": dep.get("id"), "input_count": input_count,
             "compatible": True, "api_mode": "run",
-            "supported_fields": ["prompt", "seed", "randomize_seed"],
-            "unsupported_fields": sorted(set(_HUGGI_FIELD_KEYS) - {"prompt", "seed", "randomize_seed"}),
-            "notice": "Встроенные LoRA Space отключены. Пользовательские LoRA будут проверены отдельно перед генерацией.",
+            "supported_fields": sorted(supported),
+            "unsupported_fields": sorted(set(_HUGGI_FIELD_KEYS) - supported),
+            "notice": f"Схема /preview прочитана динамически: {input_count} входов. Встроенные LoRA Space не добавляются в интерфейс Huggi.",
         }
     dep = next(
         (item for item in dependencies if "generate_wrapper" in str(item.get("api_name") or "").lower()),

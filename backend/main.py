@@ -592,6 +592,9 @@ class GenerateRequest(BaseModel):
     loras: list[dict] = []
     space_url: Optional[str] = None
     space_mode: str = "wrapper"
+    mode: str = "text2image"
+    edit_prompt: str = ""
+    context: str = ""
 
 
 @app.post("/api/generate")

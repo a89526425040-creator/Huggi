@@ -439,6 +439,15 @@ def _inspect_generation_space(base: str, api_mode: str = "wrapper"):
         input_count = len(dep.get("inputs") or [])
         components = {item.get("id"): item for item in config.get("components", []) if isinstance(item, dict)}
         supported = _supported_huggi_fields(dep, components, api_mode="run")
+        base_model_choices = []
+        for component in components.values():
+            props = component.get("props") or {}
+            metadata = _normalise_param_name(_component_metadata(component))
+            if "base model" in metadata or "checkpoint" in metadata:
+                choices = props.get("choices") or []
+                if choices:
+                    base_model_choices = choices
+                    break
         if "prompt" not in supported:
             raise HTTPException(status_code=422, detail="Endpoint /preview найден, но не удалось определить поле prompt по схеме Space")
         return {
@@ -446,6 +455,7 @@ def _inspect_generation_space(base: str, api_mode: str = "wrapper"):
             "fn_index": dep.get("id"), "input_count": input_count,
             "compatible": True, "api_mode": "run",
             "supported_fields": sorted(supported),
+            "base_model_choices": base_model_choices,
             "unsupported_fields": sorted(set(_HUGGI_FIELD_KEYS) - supported),
             "notice": f"Схема /run прочитана динамически: {input_count} входов. Встроенные LoRA скрыты; пользовательские LoRA Huggi передаются отдельной таблицей.",
         }

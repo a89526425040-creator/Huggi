@@ -193,6 +193,13 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
    <label style="display:flex;align-items:center;gap:9px;margin-top:14px"><input id="runAutoTriggers" type="checkbox" checked> Автоматически добавлять trigger words выбранных LoRA</label>
    <label class="hint" for="runVariables" style="display:block;margin-top:14px">Переменные и случайные наборы Space (опционально)</label><textarea id="runVariables" placeholder="pool / set definitions..." style="min-height:80px"></textarea>
   </div>
+  <div class="card">
+   <div class="labelrow"><label for="runImageCount">Количество изображений</label><span class="hint">1–4 варианта</span></div>
+   <select id="runImageCount" class="chat-model-select">
+    <option value="1" selected>1 изображение</option><option value="2">2 изображения</option><option value="3">3 изображения</option><option value="4">4 изображения</option>
+   </select>
+   <div class="hint" style="margin-top:8px">Каждый вариант создаётся отдельным запросом к Space. При отключённом случайном seed варианты получат разные seed.</div>
+  </div>
   <button class="primary" id="runGenerateButton" onclick="startRunGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
   <div id="runGenerationStatus" class="note" role="status"><span>Генерация через SeanO12138/Krea-2-Turbo_v2-improved.</span></div>
  </div>
@@ -412,21 +419,36 @@ async function startRunGeneration(){
  if(!prompt){alert('Сначала введи промпт.');document.getElementById('runPrompt').focus();return}
  const seedText=document.getElementById('runSeed').value.trim(),randomize=document.getElementById('runRandomSeed').checked,seed=seedText===''?2:Number(seedText);
  if(!Number.isInteger(seed)||seed<0||seed>4294967295){alert('Seed должен быть от 0 до 4294967295.');return}
+ const count=Number(document.getElementById('runImageCount').value);
+ if(!Number.isInteger(count)||count<1||count>4){alert('Можно создать от 1 до 4 изображений.');return}
  const width=Number(document.getElementById('runWidth').value),height=Number(document.getElementById('runHeight').value);
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<512||width>2048||height<512||height>2048||width%64||height%64){alert('Ширина и высота: от 512 до 2048 px, кратно 64.');return}
  const megapixels=Number(document.getElementById('runMegapixels').value),steps=Number(document.getElementById('runSteps').value),guidance=Number(document.getElementById('runGuidance').value),budget=Number(document.getElementById('runBudget').value);
  if(!Number.isFinite(megapixels)||megapixels<0.25||megapixels>4){alert('Размер должен быть от 0.25 до 4 мегапикселей.');return}
  const button=document.getElementById('runGenerateButton'),status=document.getElementById('runGenerationStatus');
  const body={prompt,mode:'text2image',edit_prompt:'',width,height,megapixels,steps,guidance,sampler:document.getElementById('runSampler').value,scheduler:document.getElementById('runScheduler').value,gen_budget:budget,context:document.getElementById('runContext').value,shot:document.getElementById('runShot').value,camera:document.getElementById('runCamera').value,lighting:document.getElementById('runLighting').value,lens:document.getElementById('runLens').value,skin_texture:document.getElementById('runSkin').value,auto_trigger_words:document.getElementById('runAutoTriggers').checked,variables:document.getElementById('runVariables').value,base_model:document.getElementById('runBaseModel').value,seed,randomize_seed:randomize,space_url:selectedSpaceUrl(),space_mode:'run',loras:getSelectedLoras('#runLoraList')};
- button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';
- status.textContent='Отправляем запрос в новый Space. Генерация может занять несколько минут.';
+ button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем '+count+'…';
+ status.textContent='Отправлено '+count+' отдельных запрос(а/ов) в новый Space. Генерация может занять несколько минут.';
  try{
-  const result=await apiFetch('/api/generate','POST',body);
-  if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');
-  generatedImages=result.images.concat(generatedImages).slice(0,20);renderGallery();
-  status.textContent='Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».';
+  const requests=Array.from({length:count},(_,index)=>{
+   const requestBody={...body,seed:randomize?seed:(seed+index)%4294967296};
+   return apiFetch('/api/generate','POST',requestBody);
+  });
+  const settled=await Promise.allSettled(requests);
+  const successful=settled.filter(item=>item.status==='fulfilled'&&item.value?.ok&&Array.isArray(item.value.images)&&item.value.images.length);
+  const images=successful.flatMap(item=>item.value.images);
+  const failures=settled.length-successful.length;
+  if(!images.length){
+   const details=settled.filter(item=>item.status==='rejected').map(item=>item.reason?.message||'Ошибка запроса');
+   throw new Error(details.join(' · ')||'Сервис не вернул изображения.');
+  }
+  generatedImages=images.concat(generatedImages).slice(0,20);renderGallery();
+  status.textContent=failures
+   ?'Готово частично: получено '+images.length+' изображений из '+count+' запросов. Ошибок: '+failures+'. Открой вкладку «Галерея».'
+   :'Готово! Получено изображений: '+images.length+'. Открой вкладку «Галерея».';
   showPage('gallery');
- }catch(e){status.textContent='Ошибка: '+e.message;alert('Не удалось создать изображение: '+e.message)}
+  if(failures)alert('Получено '+images.length+' изображений из '+count+'. '+failures+' запрос(а/ов) завершились ошибкой.');
+ }catch(e){status.textContent='Ошибка: '+e.message;alert('Не удалось создать изображения: '+e.message)}
  finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}
 }
 document.getElementById('runPrompt').addEventListener('input',e=>document.getElementById('runCount').textContent=e.target.value.length);

@@ -19,6 +19,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Restore stable debug signing key
+        env:
+          HUGGI_DEBUG_KEYSTORE_BASE64: ${{ secrets.HUGGI_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$HUGGI_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Add repository secret HUGGI_DEBUG_KEYSTORE_BASE64 before building. This prevents random APK signatures."
+            exit 1
+          fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$HUGGI_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

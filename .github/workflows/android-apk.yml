@@ -1,3 +1,4 @@
+# Stable debug signing key is restored from HUGGI_DEBUG_KEYSTORE_BASE64 before building.
 name: Build Huggi APK
 
 on:

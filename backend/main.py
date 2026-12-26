@@ -195,9 +195,8 @@ def space_schema():
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
 
-    # This endpoint is intentionally fixed to the configured Krea 2 Space.
-    # Do not accept arbitrary hosts here (prevents SSRF through a public diagnostic route).
-    base = _resolve_space_base(payload.space_url)
+    # Fixed diagnostic target; this endpoint does not accept arbitrary hosts.
+    base = "https://seano12138-krea-2-turbo-v2-improved.hf.space"
     headers = {
         "X-HF-Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -229,7 +228,7 @@ def space_schema():
                 "queue": dep.get("queue"),
             })
         return {
-            "space": "JaxK49/Krea-2-Turbo_v2",
+            "space": "SeanO12138/Krea-2-Turbo_v2-improved",
             "api_info": info,
             "dependencies": dependencies,
         }
@@ -322,8 +321,16 @@ def _supported_huggi_fields(dependency, components, api_mode="wrapper"):
     supported = set()
     inputs = dependency.get("inputs") or []
     if api_mode == "run":
-        # The public /preview schema positions are confirmed from the Space OpenAPI.
-        return {"mode", "prompt", "edit_prompt", "seed", "randomize_seed", "context"}
+        # The full /run OpenAPI exposes these user-facing controls plus the custom
+        # Hugging Face LoRA dataframe. The Space's private LoRA sliders stay hidden.
+        return {
+            "mode", "prompt", "edit_prompt", "image", "image2", "width", "height",
+            "megapixels", "grounding_resolution", "reference_strength",
+            "reference_strength_2", "steps", "guidance", "sampler", "scheduler",
+            "seed", "randomize_seed", "gen_budget", "base_model", "loras",
+            "context", "shot", "camera", "lighting", "lens", "skin_texture",
+            "auto_trigger_words", "variables",
+        }
     prompt_position = _first_text_input_position(dependency, components)
     for position, component_id in enumerate(inputs):
         component = components.get(component_id, {})
@@ -360,18 +367,19 @@ def _adapt_gradio_inputs(base_data, config, dependency, api_mode="wrapper", run_
     components = {item.get("id"): item for item in config.get("components", []) if isinstance(item, dict)}
     inputs = dependency.get("inputs") or []
     if api_mode == "run":
-        # Confirmed /preview positions: mode, prompt, edit instruction, seed,
-        # random-seed toggle, 18 private LoRA sliders, then context.
-        if not isinstance(run_values, list) or len(run_values) != 24:
-            raise RuntimeError("Для нового Space не подготовлены все 24 подтверждённых значения /preview.")
-        result = []
-        for position, component_id in enumerate(inputs):
-            component = components.get(component_id, {})
-            if position < len(run_values):
-                result.append(run_values[position])
-            else:
-                result.append(_default_for_gradio_component(component))
-        return result, {"mode", "prompt", "edit_prompt", "seed", "randomize_seed", "context"}
+        # Values follow the full public /run signature (50 parameters).
+        # Any additional config-only input is filled from its live component default.
+        if not isinstance(run_values, list) or len(run_values) != 50:
+            raise RuntimeError("Для нового Space не подготовлены все 50 значений /run.")
+        if len(inputs) < len(run_values):
+            raise RuntimeError(
+                f"Схема /run изменилась: API описывает {len(run_values)} входов, "
+                f"а Space config содержит {len(inputs)}."
+            )
+        result = list(run_values)
+        for component_id in inputs[len(run_values):]:
+            result.append(_default_for_gradio_component(components.get(component_id, {})))
+        return result, _supported_huggi_fields(dependency, components, api_mode="run")
 
     values_by_key = {
         "mode": base_data[0], "prompt": base_data[1], "edit_prompt": base_data[2],
@@ -421,14 +429,13 @@ def _inspect_generation_space(base: str, api_mode: str = "wrapper"):
         raise HTTPException(status_code=502, detail=f"Не удалось открыть Space ({type(exc).__name__})") from None
     dependencies = config.get("dependencies", [])
     if api_mode == "run":
-        # The newer SeanO12138 Space exposes its public generation function as
-        # /preview rather than the legacy generate_wrapper function.
+        # The full generator is /run. /preview is only a separate lightweight endpoint.
         dep = next(
-            (item for item in dependencies if str(item.get("api_name") or "").strip("/").lower() == "preview"),
+            (item for item in dependencies if str(item.get("api_name") or "").strip("/").lower() == "run"),
             None,
         )
         if dep is None:
-            raise HTTPException(status_code=422, detail="В новом Space не найден endpoint /preview")
+            raise HTTPException(status_code=422, detail="В новом Space не найден полноценный endpoint /run")
         input_count = len(dep.get("inputs") or [])
         components = {item.get("id"): item for item in config.get("components", []) if isinstance(item, dict)}
         supported = _supported_huggi_fields(dep, components, api_mode="run")
@@ -440,7 +447,7 @@ def _inspect_generation_space(base: str, api_mode: str = "wrapper"):
             "compatible": True, "api_mode": "run",
             "supported_fields": sorted(supported),
             "unsupported_fields": sorted(set(_HUGGI_FIELD_KEYS) - supported),
-            "notice": f"Схема /preview прочитана динамически: {input_count} входов. Встроенные LoRA Space не добавляются в интерфейс Huggi.",
+            "notice": f"Схема /run прочитана динамически: {input_count} входов. Встроенные LoRA скрыты; пользовательские LoRA Huggi передаются отдельной таблицей.",
         }
     dep = next(
         (item for item in dependencies if "generate_wrapper" in str(item.get("api_name") or "").lower()),
@@ -615,7 +622,7 @@ class GenerateRequest(BaseModel):
 
 @app.post("/api/generate")
 def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header(default=None)):
-    """Route legacy wrapper and the dedicated SeanO12138 /preview payload through the authenticated Gradio queue."""
+    """Route legacy wrapper and the full SeanO12138 /run payload through Gradio's authenticated queue."""
     import base64
     import json
     import time
@@ -664,12 +671,6 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
 
     if payload.space_mode not in ("wrapper", "run"):
         raise HTTPException(status_code=400, detail="Неизвестный режим Space")
-    if payload.space_mode == "run" and payload.loras:
-        raise HTTPException(
-            status_code=422,
-            detail="Новый Space /preview не предоставляет вход для пользовательских LoRA Huggi. Удали выбранные LoRA или выбери старый Space."
-        )
-
     lora_rows = []
     for item in payload.loras[:20]:
         repo_id = str(item.get("repo_id", "")).strip()
@@ -745,7 +746,7 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         # upstream signature has changed; this prevents silently mis-mapped controls.
         live_config = request_json("/config")
         dependencies = live_config.get("dependencies", [])
-        target_endpoint = "preview" if payload.space_mode == "run" else "generate_wrapper"
+        target_endpoint = "run" if payload.space_mode == "run" else "generate_wrapper"
         generation_dependency = next(
             (
                 dep for dep in dependencies
@@ -768,22 +769,34 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
             raise RuntimeError("Space returned an invalid generation function ID")
         if payload.space_mode == "run":
             if payload.mode not in ("text2image", "edit"):
-                raise RuntimeError("Неизвестный режим /preview.")
+                raise RuntimeError("Неизвестный режим /run.")
             if payload.mode == "edit":
-                raise RuntimeError("Режим Edit пока не подключён: требуется подтвердить и передать входное изображение API.")
-            run_values = [payload.mode, prompt, payload.edit_prompt or "", seed, randomize] + [0.0] * 18 + [payload.context or ""]
-            data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency, api_mode="run", run_values=run_values)
+                raise RuntimeError("Режим Edit пока недоступен: сначала добавим безопасную передачу исходного изображения.")
+            dataframe = {
+                "headers": ["repo_id", "filename", "revision", "weight"],
+                "data": lora_rows,
+                "metadata": None,
+            }
+            run_values = [
+                payload.mode, prompt, payload.edit_prompt or "", None, None,
+                width, height, 1.4, 768, 1.0, 1.0,
+                payload.steps, float(payload.guidance), payload.sampler, payload.scheduler,
+                seed, randomize, payload.gen_budget,
+                "Serendipity-V3-Fp8.safetensors", "", "", "", dataframe,
+            ]
+            run_values.extend([0.0] * 18)  # Space-private LoRA sliders are deliberately hidden.
+            run_values.extend([
+                payload.context or "", "", "", "", "", "", True, "", None,
+            ])
+            data, supported_fields = _adapt_gradio_inputs(
+                data, live_config, generation_dependency, api_mode="run", run_values=run_values
+            )
         else:
             data, supported_fields = _adapt_gradio_inputs(data, live_config, generation_dependency)
         if not data:
             raise RuntimeError("В выбранном Space нет входных параметров для генерации.")
         if "prompt" not in supported_fields:
             raise RuntimeError("В Space не удалось определить поле prompt; генерация остановлена, чтобы не отправить промпт не в тот параметр.")
-        if payload.space_mode == "run":
-            # The /preview endpoint does not expose Huggi's custom LoRA table,
-            # checkpoint, size, sampler or steps controls. Those inputs retain
-            # their own Gradio defaults; only prompt/seed controls are mapped.
-
         joined = request_json("/gradio_api/queue/join", {
             "data": data,
             "fn_index": fn_index,

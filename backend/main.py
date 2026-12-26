@@ -673,6 +673,18 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         raise HTTPException(status_code=400, detail="Неподдерживаемый scheduler")
     if payload.gen_budget < 0 or payload.gen_budget > 300 or payload.gen_budget % 10:
         raise HTTPException(status_code=400, detail="GPU budget должен быть от 0 до 300 с шагом 10")
+    if payload.space_mode == "run" and not 0.25 <= float(payload.megapixels) <= 4.0:
+        raise HTTPException(status_code=400, detail="Целевой размер должен быть от 0.25 до 4.0 мегапикселей")
+    allowed_checkpoints = {
+        "gonzalomoKrea2_v40.safetensors", "pornmasterKrea2_v2TurboInt8.safetensors",
+        "diffusion_models/krea2_turbo_bf16.safetensors", "diffusion_models/krea2_turbo_fp8_scaled.safetensors",
+        "musebystableyogi_v35fp8extended.safetensors", "Krea2_turbo_NSFW_RMX_bf16_v1.safetensors",
+        "Serendipity-V3-Fp8.safetensors", "Solstice-V2-Fp8.safetensors", "Soliloquy-V2-Fp8.safetensors",
+        "Ronin-V1-Fp8-UNET.safetensors", "moodyKrea2MixUncensoredV8SEGoes_v80_int8.safetensors",
+        "moodyCutieMixFreeKrea2_v60_int8.safetensors", "moodyAmateurMixFreeKrea2_5ProsumerShots_int8.safetensors",
+    }
+    if payload.space_mode == "run" and payload.base_model not in allowed_checkpoints:
+        raise HTTPException(status_code=400, detail="Выбран неизвестный checkpoint")
     width, height = int(payload.width), int(payload.height)
     if payload.seed is not None and not 0 <= int(payload.seed) <= 4294967295:
         raise HTTPException(status_code=400, detail="Seed должен быть от 0 до 4294967295")

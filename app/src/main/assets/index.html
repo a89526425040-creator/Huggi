@@ -283,8 +283,8 @@ function setRunModelChoices(choices){
  const previous=select.value;
  select.innerHTML='';
  choices.forEach(item=>{
-  const value=typeof item==='string'?item:(Array.isArray(item)?item[0]:item?.value);
-  const label=typeof item==='string'?item:(Array.isArray(item)?item[1]||item[0]:item?.label||item?.value);
+  const value=typeof item==='string'?item:(Array.isArray(item)?item[1]??item[0]:item?.value);
+  const label=typeof item==='string'?item:(Array.isArray(item)?item[0]??item[1]:item?.label||item?.value);
   if(value==null)return;
   const option=document.createElement('option');option.value=String(value);option.textContent=String(label??value);select.appendChild(option);
  });

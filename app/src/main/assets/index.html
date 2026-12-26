@@ -136,14 +136,12 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
  </div>
 
  <div id="runCreateInterface" style="display:none">
-  <h1>Krea 2 Turbo</h1><p class="sub">Интерфейс генерации для выбранного нового Space.</p>
+  <h1>Krea 2 Turbo</h1><p class="sub">Полный интерфейс генерации через API /run.</p>
   <div class="card">
-   <div class="labelrow"><span>Режим работы</span><span class="hint">API /preview</span></div>
-   <select id="runMode" class="chat-model-select" onchange="updateRunMode()">
+   <div class="labelrow"><span>Режим работы</span><span class="hint">Text to Image</span></div>
+   <select id="runMode" class="chat-model-select">
     <option value="text2image" selected>Text to Image — генерация по описанию</option>
-    <option value="edit" disabled>Edit — ожидает подтверждения входа изображения</option>
    </select>
-   <p class="hint">Редактирование включим после проверки поля загрузки исходного изображения в API. Пока доступна генерация из текста.</p>
   </div>
   <div class="card">
    <div class="labelrow"><span>Промпт</span><span class="hint">Prompt</span></div>
@@ -151,22 +149,45 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
    <div class="counter"><span id="runCount">0</span> / 2000</div>
   </div>
   <div class="card">
+   <div class="labelrow"><span>Размер изображения</span><span class="hint">512–2048 px</span></div>
+   <div class="grid2">
+    <div class="field"><label for="runWidth">Ширина (px)</label><input id="runWidth" type="number" min="512" max="2048" step="64" value="1024"></div>
+    <div class="field"><label for="runHeight">Высота (px)</label><input id="runHeight" type="number" min="512" max="2048" step="64" value="1536"></div>
+   </div>
+   <div class="field" style="margin-top:12px"><label for="runMegapixels">Целевой размер (мегапиксели)</label><input id="runMegapixels" type="number" min="0.25" max="4" step="0.05" value="1.4"></div>
+  </div>
+  <div class="card">
+   <div class="labelrow"><span>Качество и скорость</span><span class="hint">Sampling</span></div>
+   <div class="field"><label for="runSteps">Steps: <strong id="runStepsValue">8</strong></label><input id="runSteps" type="range" min="4" max="40" step="1" value="8" oninput="document.getElementById('runStepsValue').textContent=this.value"></div>
+   <div class="field" style="margin-top:14px"><label for="runGuidance">CFG: <strong id="runGuidanceValue">1.0</strong></label><input id="runGuidance" type="range" min="1" max="5" step="0.1" value="1" oninput="document.getElementById('runGuidanceValue').textContent=Number(this.value).toFixed(1)"></div>
+   <div class="grid2" style="margin-top:14px">
+    <div class="field"><label for="runSampler">Sampler</label><select id="runSampler"><option>euler</option><option>euler_ancestral</option><option>euler_a</option><option>dpmpp_2m</option><option>dpmpp_2m_sde</option><option>dpmpp_sde</option><option>heun</option><option>lms</option></select></div>
+    <div class="field"><label for="runScheduler">Scheduler</label><select id="runScheduler"><option>beta</option><option>normal</option><option>karras</option><option>exponential</option><option>sgm_uniform</option><option>simple</option><option>bong_tangent</option></select></div>
+   </div>
+   <div class="field" style="margin-top:14px"><label for="runBudget">GPU budget: <strong id="runBudgetValue">0 — автоматически</strong></label><input id="runBudget" type="range" min="0" max="300" step="10" value="0" oninput="document.getElementById('runBudgetValue').textContent=this.value==='0'?'0 — автоматически':this.value+' сек.'"></div>
+  </div>
+  <div class="card">
    <div class="labelrow"><span>Seed</span><span class="hint">Воспроизводимость результата</span></div>
    <div class="field"><label for="runSeed">Числовое значение</label><input id="runSeed" type="number" min="0" max="4294967295" step="1" value="2"></div>
    <label style="display:flex;align-items:center;gap:9px;margin-top:12px"><input id="runRandomSeed" type="checkbox" checked onchange="document.getElementById('runSeed').disabled=this.checked"> Случайный seed при каждой генерации</label>
   </div>
   <div class="card">
-   <div class="labelrow"><span>Контекст изображения</span><span class="hint">Context</span></div>
-   <select id="runContext" class="chat-model-select">
-    <option value="">Без дополнительного контекста</option>
-    <option value="Fine art nude photography.">Fine art photography</option>
-    <option value="A figure study, life-drawing reference.">Figure study / учебный рисунок</option>
-    <option value="A classical sculpture pose, in the spirit of a museum marble statue.">Классическая скульптура</option>
-    <option value="Editorial fashion photography.">Editorial fashion</option>
-    <option value="Documentary-style photograph.">Документальная фотография</option>
-    <option value="A cinematic film still.">Кинематографичный кадр</option>
+   <div class="labelrow"><span>Пользовательские LoRA</span><span class="hint">Твои модели Hugging Face</span></div>
+   <button class="chip" onclick="loadLoras()">↻ Загрузить / обновить список LoRA</button>
+   <div id="runLoraList"><div class="empty">Список ещё не загружен.</div></div>
+   <p class="hint">Встроенные LoRA этого Space не показываются. Выбранные здесь пользовательские LoRA отправляются в API как таблица repo_id / filename / revision / weight.</p>
+  </div>
+  <div class="card">
+   <div class="labelrow"><span>Дополнительные параметры промпта</span><span class="hint">Опционально</span></div>
+   <label class="hint" for="runContext">Контекст</label><select id="runContext" class="chat-model-select">
+    <option value="">Без дополнительного контекста</option><option value="Fine art nude photography.">Fine art photography</option><option value="A figure study, life-drawing reference.">Figure study / учебный рисунок</option><option value="A classical sculpture pose, in the spirit of a museum marble statue.">Классическая скульптура</option><option value="Editorial fashion photography.">Editorial fashion</option><option value="Documentary-style photograph.">Документальная фотография</option><option value="A cinematic film still.">Кинематографичный кадр</option>
    </select>
-   <p class="hint">Варианты соответствуют значениям контекста, объявленным API Space.</p>
+   <label class="hint" for="runShot" style="display:block;margin-top:12px">Крупность плана</label><select id="runShot" class="chat-model-select"><option value="">По умолчанию</option><option>Close-up portrait</option><option>Half-body shot from the waist up</option><option>Three-quarter shot from the knees up</option><option>Full-body shot</option><option>Wide shot showing the whole figure within the environment</option></select>
+   <label class="hint" for="runCamera" style="display:block;margin-top:12px">Положение камеры</label><select id="runCamera" class="chat-model-select"><option value="">По умолчанию</option><option>eye-level camera</option><option>high-angle shot looking down</option><option>low-angle shot looking up</option><option>side profile view</option><option>three-quarter view</option><option>seen from behind</option><option>seen from behind, looking back over the shoulder</option></select>
+   <label class="hint" for="runLighting" style="display:block;margin-top:12px">Освещение</label><select id="runLighting" class="chat-model-select"><option value="">По умолчанию</option><option>Soft natural window light from the left.</option><option>Soft natural window light from the right.</option><option>Backlit, with a rim of light around the figure.</option><option>Studio lighting with a large softbox, soft even light.</option><option>Warm golden-hour light.</option><option>Overcast, soft diffused daylight.</option><option>Low-key lighting with deep shadows.</option></select>
+   <label class="hint" for="runLens" style="display:block;margin-top:12px">Объектив</label><select id="runLens" class="chat-model-select"><option value="">По умолчанию</option><option>Shot on a 35mm lens.</option><option>Shot on a 50mm lens.</option><option>Shot on an 85mm lens, shallow depth of field, softly blurred background.</option><option>Deep focus, everything sharp.</option></select>
+   <label class="hint" for="runSkin" style="display:block;margin-top:12px">Текстура кожи</label><select id="runSkin" class="chat-model-select"><option value="">По умолчанию</option><option>The skin is completely dry and matte, with a soft powdery finish.</option><option>Natural skin texture with visible pores, dry and clean.</option><option>Smooth, soft skin with gentle tonal transitions.</option></select>
+   <label style="display:flex;align-items:center;gap:9px;margin-top:14px"><input id="runAutoTriggers" type="checkbox" checked> Автоматически добавлять trigger words выбранных LoRA</label>
   </div>
   <button class="primary" id="runGenerateButton" onclick="startRunGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
   <div id="runGenerationStatus" class="note" role="status"><span>Генерация через SeanO12138/Krea-2-Turbo_v2-improved.</span></div>
@@ -334,12 +355,12 @@ async function testAgent(){const el=document.getElementById('agentConnection');e
 async function loadLoras(){const status=document.getElementById('loraStatus'),list=document.getElementById('loraList');status.textContent='Загружаем…';list.innerHTML='<div class="empty">Подключаемся к Hugging Face. Первый запуск Render может занять до минуты.</div>';try{const data=await apiFetch('/api/loras');loraData=data.loras||[];renderLoras();status.textContent='Аккаунт: '+data.account+' · '+loraData.length+' LoRA';document.getElementById('agentConnection').textContent='Подключён'}catch(e){status.textContent='Ошибка загрузки';list.innerHTML='<div class="empty"><strong>Не удалось загрузить список</strong><p>'+escapeHtml(e.message)+'</p><p>Проверь API-ключ и настройки Render.</p></div>'}}
 async function addLoraByUrl(){const input=document.getElementById('loraUrl');const url=input.value.trim();if(!url){alert('Вставь ссылку на файл LoRA.');return}const status=document.getElementById('loraStatus');status.textContent='Проверяем ссылку…';try{const item=await apiFetch('/api/loras/resolve','POST',{url});const exists=loraData.some(r=>r.id===item.id&&(r.files||[]).some(f=>f.filename===item.files[0].filename));if(!exists){loraData.push(item);renderLoras()}input.value='';status.textContent='LoRA добавлена: '+item.id;const added=Array.from(document.querySelectorAll('#loraList .lora-item')).find(x=>x.dataset.repo===item.id&&x.dataset.file===item.files[0].filename);if(added){added.scrollIntoView({behavior:'smooth',block:'center'});added.style.borderColor='#927bff'} }catch(e){status.textContent='Не удалось добавить';alert('Ошибка проверки LoRA: '+e.message)}}
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function renderLoras(){const list=document.getElementById('loraList');if(!loraData.length){list.innerHTML='<div class="empty"><strong>LoRA не найдены</strong><p>В первом аккаунте не найдено доступных файлов LoRA. Проверь, что репозитории содержат веса .safetensors/.bin/.pt/.ckpt и имеют теги LoRA.</p></div>';updateLoraCount();return}let html='';loraData.forEach(repo=>{(repo.files||[]).forEach(file=>{const id=escapeHtml(repo.id),fn=escapeHtml(file.filename),label=escapeHtml(repo.name+' · '+file.filename);html+='<div class="lora-item disabled" data-repo="'+id+'" data-file="'+fn+'" data-revision="'+escapeHtml(repo.revision||'main')+'"><div class="lora-top"><input class="lora-check" type="checkbox" onchange="toggleLoraItem(this)"><span class="lora-name">'+label+'</span><span class="lora-tag">HF</span></div><div class="lora-desc">'+id+'</div><div class="lora-strength"><span class="hint">Сила</span><input type="range" min="0" max="1.5" step="0.05" value="0.8" disabled oninput="updateLoraValue(this)"><span class="lora-value">0.80</span></div></div>'})});list.innerHTML=html||'<div class="empty">Подходящие файлы LoRA не найдены.</div>';updateLoraCount()}
+function renderLoras(){const list=document.getElementById('loraList');if(!loraData.length){list.innerHTML='<div class="empty"><strong>LoRA не найдены</strong><p>В первом аккаунте не найдено доступных файлов LoRA. Проверь, что репозитории содержат веса .safetensors/.bin/.pt/.ckpt и имеют теги LoRA.</p></div>';updateLoraCount();return}let html='';loraData.forEach(repo=>{(repo.files||[]).forEach(file=>{const id=escapeHtml(repo.id),fn=escapeHtml(file.filename),label=escapeHtml(repo.name+' · '+file.filename);html+='<div class="lora-item disabled" data-repo="'+id+'" data-file="'+fn+'" data-revision="'+escapeHtml(repo.revision||'main')+'"><div class="lora-top"><input class="lora-check" type="checkbox" onchange="toggleLoraItem(this)"><span class="lora-name">'+label+'</span><span class="lora-tag">HF</span></div><div class="lora-desc">'+id+'</div><div class="lora-strength"><span class="hint">Сила</span><input type="range" min="0" max="1.5" step="0.05" value="0.8" disabled oninput="updateLoraValue(this)"><span class="lora-value">0.80</span></div></div>'})});list.innerHTML=html||'<div class="empty">Подходящие файлы LoRA не найдены.</div>';const runList=document.getElementById('runLoraList');if(runList)runList.innerHTML=html||'<div class="empty">Подходящие файлы LoRA не найдены.</div>';updateLoraCount()}
 function toggleLora(){const p=document.getElementById('loraPanel');const open=p.classList.toggle('open');document.querySelector('.lora-head').setAttribute('aria-expanded',String(open));document.getElementById('loraArrow').textContent=open?'－':'＋';if(open&&loraData.length===0)loadLoras()}
 function toggleLoraItem(check){const item=check.closest('.lora-item');const range=item.querySelector('input[type=range]');range.disabled=!check.checked;item.classList.toggle('disabled',!check.checked);updateLoraCount()}
 function updateLoraValue(range){range.nextElementSibling.textContent=Number(range.value).toFixed(2)}
 function updateLoraCount(){const n=document.querySelectorAll('#loraList .lora-check:checked').length;document.getElementById('loraCount').textContent=n+' выбрано'}
-function getSelectedLoras(){return Array.from(document.querySelectorAll('#loraList .lora-item')).filter(x=>x.querySelector('.lora-check').checked).map(x=>({repo_id:x.dataset.repo,filename:x.dataset.file,revision:x.dataset.revision||'main',weight:Number(x.querySelector('input[type=range]').value)}))}
+function getSelectedLoras(root='#loraList'){return Array.from(document.querySelectorAll(root+' .lora-item')).filter(x=>x.querySelector('.lora-check').checked).map(x=>({repo_id:x.dataset.repo,filename:x.dataset.file,revision:x.dataset.revision||'main',weight:Number(x.querySelector('input[type=range]').value)}))}
 
 function toggleAdvanced(){const p=document.getElementById('advancedPanel');p.classList.toggle('open');document.getElementById('arrow').textContent=p.classList.contains('open')?'－':'＋'}
 function showPage(name){if(name==='settings'){document.getElementById('agentKey').value='';loadSpaceSetting()}document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));if(name==='chat'){renderChat();loadGeminiModels();}window.scrollTo(0,0)}
@@ -361,12 +382,14 @@ async function startGeneration(){if(selectedSpaceMode()==='run'){return startRun
 async function startRunGeneration(){
  const prompt=document.getElementById('runPrompt').value.trim();
  if(!prompt){alert('Сначала введи промпт.');document.getElementById('runPrompt').focus();return}
- const seedText=document.getElementById('runSeed').value.trim();
- const randomize=document.getElementById('runRandomSeed').checked;
- const seed=seedText===''?2:Number(seedText);
+ const seedText=document.getElementById('runSeed').value.trim(),randomize=document.getElementById('runRandomSeed').checked,seed=seedText===''?2:Number(seedText);
  if(!Number.isInteger(seed)||seed<0||seed>4294967295){alert('Seed должен быть от 0 до 4294967295.');return}
+ const width=Number(document.getElementById('runWidth').value),height=Number(document.getElementById('runHeight').value);
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<512||width>2048||height<512||height>2048||width%64||height%64){alert('Ширина и высота: от 512 до 2048 px, кратно 64.');return}
+ const megapixels=Number(document.getElementById('runMegapixels').value),steps=Number(document.getElementById('runSteps').value),guidance=Number(document.getElementById('runGuidance').value),budget=Number(document.getElementById('runBudget').value);
+ if(!Number.isFinite(megapixels)||megapixels<0.25||megapixels>4){alert('Размер должен быть от 0.25 до 4 мегапикселей.');return}
  const button=document.getElementById('runGenerateButton'),status=document.getElementById('runGenerationStatus');
- const body={prompt,mode:'text2image',edit_prompt:'',context:document.getElementById('runContext').value,seed,randomize_seed:randomize,space_url:selectedSpaceUrl(),space_mode:'run',loras:[]};
+ const body={prompt,mode:'text2image',edit_prompt:'',width,height,megapixels,steps,guidance,sampler:document.getElementById('runSampler').value,scheduler:document.getElementById('runScheduler').value,gen_budget:budget,context:document.getElementById('runContext').value,shot:document.getElementById('runShot').value,camera:document.getElementById('runCamera').value,lighting:document.getElementById('runLighting').value,lens:document.getElementById('runLens').value,skin_texture:document.getElementById('runSkin').value,auto_trigger_words:document.getElementById('runAutoTriggers').checked,seed,randomize_seed:randomize,space_url:selectedSpaceUrl(),space_mode:'run',loras:getSelectedLoras('#runLoraList')};
  button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';
  status.textContent='Отправляем запрос в новый Space. Генерация может занять несколько минут.';
  try{

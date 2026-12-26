@@ -618,6 +618,15 @@ class GenerateRequest(BaseModel):
     mode: str = "text2image"
     edit_prompt: str = ""
     context: str = ""
+    megapixels: float = 1.4
+    shot: str = ""
+    camera: str = ""
+    lighting: str = ""
+    lens: str = ""
+    skin_texture: str = ""
+    auto_trigger_words: bool = True
+    variables: str = ""
+    base_model: str = "Serendipity-V3-Fp8.safetensors"
 
 
 @app.post("/api/generate")
@@ -649,8 +658,9 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
         raise HTTPException(status_code=400, detail="Промпт слишком длинный")
     if payload.steps < 4 or payload.steps > 40:
         raise HTTPException(status_code=400, detail="Steps должен быть от 4 до 40")
-    if not 512 <= payload.width <= 1536 or not 512 <= payload.height <= 1536:
-        raise HTTPException(status_code=400, detail="Ширина и высота должны быть от 512 до 1536 px")
+    max_dimension = 2048 if payload.space_mode == "run" else 1536
+    if not 512 <= payload.width <= max_dimension or not 512 <= payload.height <= max_dimension:
+        raise HTTPException(status_code=400, detail=f"Ширина и высота должны быть от 512 до {max_dimension} px")
     if payload.width % 64 or payload.height % 64:
         raise HTTPException(status_code=400, detail="Ширина и высота должны быть кратны 64 px")
     if not 1.0 <= float(payload.guidance) <= 5.0:
@@ -779,14 +789,16 @@ def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header
             }
             run_values = [
                 payload.mode, prompt, payload.edit_prompt or "", None, None,
-                width, height, 1.4, 768, 1.0, 1.0,
+                width, height, float(payload.megapixels), 768, 1.0, 1.0,
                 payload.steps, float(payload.guidance), payload.sampler, payload.scheduler,
                 seed, randomize, payload.gen_budget,
-                "Serendipity-V3-Fp8.safetensors", "", "", "", dataframe,
+                payload.base_model or "Serendipity-V3-Fp8.safetensors", "", "", "", dataframe,
             ]
             run_values.extend([0.0] * 18)  # Space-private LoRA sliders are deliberately hidden.
             run_values.extend([
-                payload.context or "", "", "", "", "", "", True, "", None,
+                payload.context or "", payload.shot or "", payload.camera or "",
+                payload.lighting or "", payload.lens or "", payload.skin_texture or "",
+                bool(payload.auto_trigger_words), payload.variables or "", None,
             ])
             data, supported_fields = _adapt_gradio_inputs(
                 data, live_config, generation_dependency, api_mode="run", run_values=run_values

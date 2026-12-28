@@ -88,7 +88,7 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
    <span style="display:flex;align-items:center;gap:9px"><span class="lora-count" id="loraCount">0 выбрано</span><span id="loraArrow">＋</span></span>
   </button>
   <div class="lora-panel" id="loraPanel">
-   <p class="lora-info">Список загружается из первого аккаунта Hugging Face. Внешние публичные LoRA можно добавить по прямой ссылке. Выбери нужные файлы и настрой силу каждой.</p>
+   <p class="lora-info">Наши LoRA загружаются из репозитория <a href="https://huggingface.co/Asyioni/1/tree/main" target="_blank" rel="noopener noreferrer" style="color:#b8aaff">Asyioni/1 · открыть библиотеку</a>. Внешние публичные LoRA также можно добавить по прямой ссылке. Выбери нужные файлы и настрой силу каждой.</p>
    <div style="display:flex;gap:8px;margin:10px 0;flex-wrap:wrap"><button class="chip" onclick="loadLoras()">↻ Обновить список</button><span id="loraStatus" class="hint" style="align-self:center">Ожидает подключения</span></div><div style="margin:12px 0"><label class="hint" for="loraUrl">Добавить LoRA по прямой ссылке Hugging Face</label><input id="loraUrl" type="url" placeholder="https://huggingface.co/owner/repo/blob/main/file.safetensors" style="width:100%;height:44px;background:#111723;border:1px solid #333d52;border-radius:12px;padding:0 11px;margin:7px 0"><button class="chip" onclick="addLoraByUrl()">＋ Проверить и добавить LoRA</button></div>
    <div id="loraList"><div class="empty">Список ещё не загружен.</div></div>
   </div>
@@ -456,12 +456,12 @@ async function startRunGeneration(){
    const requestBody={...body,seed:randomize?seed:(seed+index)%4294967296};
    try{
     const result=await streamRunGeneration(requestBody,event=>{
-     const target=generatedImages[index];if(!target)return;
+     const target=card;
      if(event.type==='status')target.status=event.status||'Генерация…';
      if(event.type==='preview'&&event.data_url){target.data_url=event.data_url;target.status='Промежуточный результат'}
      renderGallery();
     });
-    const target=generatedImages[index];if(target){const finalImage=result.images?.[result.images.length-1];if(finalImage){target.data_url=finalImage.data_url;target.name=finalImage.name||target.name;target.status='Готово'}else target.status='Нет изображения';renderGallery()}
+    const target=card;const finalImage=result.images?.[0];if(finalImage){target.data_url=finalImage.data_url;target.name=finalImage.name||target.name;target.status='Готово'}else target.status='Нет изображения';renderGallery();
     return {ok:true};
    }catch(error){const target=generatedImages[index];if(target){target.status='Ошибка: '+error.message;renderGallery()}return {ok:false,error:error.message}}
   }));

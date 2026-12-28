@@ -938,8 +938,27 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
                 for child in value:
                     collect_image_entries(child, found)
 
+        # /run can return the main Image and a separate Gallery/history output.
+        # Select only the first declared Image component as the final result.
+        image_output_data = output_data
+        if payload.space_mode == "run":
+            components_by_id = {
+                item.get("id"): item
+                for item in (live_config.get("components") or [])
+                if isinstance(item, dict)
+            }
+            image_output_index = None
+            for output_index, component_id in enumerate(generation_dependency.get("outputs") or []):
+                component = components_by_id.get(component_id) or {}
+                if str(component.get("type") or "").lower() == "image":
+                    image_output_index = output_index
+                    break
+            if image_output_index is None or image_output_index >= len(output_data):
+                raise RuntimeError("Не удалось определить основной Image-выход Space; история галереи не будет использоваться как результат.")
+            image_output_data = [output_data[image_output_index]]
+
         found_images = []
-        collect_image_entries(output_data, found_images)
+        collect_image_entries(image_output_data, found_images)
         images = []
         seen_sources = set()
         for entry, image_data in found_images:
@@ -1055,61 +1074,45 @@ def agent_status():
 
 @app.get("/api/loras")
 def list_loras(x_huggi_key: Optional[str] = Header(default=None)):
-    """Return candidate LoRA model repositories visible to the library account."""
+    """Load LoRA files from the dedicated Hugging Face library repository."""
     require_app_key(x_huggi_key)
     token = os.getenv("HF_LIBRARY_TOKEN")
     if not token:
         raise HTTPException(status_code=503, detail="Library account token is not configured")
 
+    repo_id = "Asyioni/1"
+    revision = "main"
     try:
         api = HfApi(token=token)
-        identity = api.whoami()
-        username = identity.get("name")
-        if not username:
-            raise RuntimeError("Hugging Face did not return the account name")
-
-        # list_models returns complete owner/repository IDs (for example owner/1).
-        # Do not impose a 100-repository cap: paginate through the account's model library.
-        models = api.list_models(author=username, sort="lastModified", direction=-1)
-        results = []
-        for model in models:
-            try:
-                info = api.model_info(model.id, files_metadata=False)
-                siblings = getattr(info, "siblings", None) or []
-                files = [item.rfilename for item in siblings if getattr(item, "rfilename", None)]
-                # LoRA filenames are not required to contain the word "lora".
-                # The user's Krea2chibi1_16.safetensors is a valid example.
-                weight_files = [
-                    name for name in files
-                    if name.lower().endswith((".safetensors", ".bin", ".pt", ".ckpt"))
-                ]
-                if not weight_files:
-                    continue
-                tags = [str(tag) for tag in (getattr(info, "tags", None) or [])]
-                results.append({
-                    "id": info.id,
-                    "name": info.id.split("/", 1)[-1],
-                    "url": f"https://huggingface.co/{info.id}",
-                    "files": [
-                        {
-                            "filename": name,
-                            "download_url": hf_hub_url(repo_id=info.id, filename=name),
-                        }
-                        for name in weight_files
-                    ],
-                    "tags": tags,
-                    "last_modified": info.last_modified.isoformat() if info.last_modified else None,
-                })
-            except Exception:
-                # One inaccessible or deleted repository must not break the whole list.
-                continue
-
-        return {"account": username, "count": len(results), "loras": results}
+        info = api.model_info(repo_id, revision=revision, files_metadata=False)
+        siblings = getattr(info, "siblings", None) or []
+        files = [item.rfilename for item in siblings if getattr(item, "rfilename", None)]
+        weight_files = [
+            name for name in files
+            if name.lower().endswith((".safetensors", ".bin", ".pt", ".ckpt"))
+        ]
+        if not weight_files:
+            raise RuntimeError("The configured LoRA repository contains no supported weight files")
+        result = {
+            "id": info.id,
+            "name": info.id.split("/", 1)[-1],
+            "url": f"https://huggingface.co/{info.id}/tree/{revision}",
+            "revision": revision,
+            "files": [
+                {
+                    "filename": name,
+                    "download_url": hf_hub_url(repo_id=info.id, filename=name, revision=revision),
+                }
+                for name in weight_files
+            ],
+            "tags": [str(tag) for tag in (getattr(info, "tags", None) or [])],
+            "last_modified": info.last_modified.isoformat() if info.last_modified else None,
+        }
+        return {"account": repo_id, "count": len(weight_files), "loras": [result]}
     except HTTPException:
         raise
     except Exception as exc:
-        # Do not expose tokens or upstream response bodies in logs/API errors.
-        raise HTTPException(status_code=502, detail=f"Could not read LoRA library from Hugging Face ({type(exc).__name__})")
+        raise HTTPException(status_code=502, detail=f"Could not read LoRA library {repo_id} ({type(exc).__name__})")
 
 
 class LoraLinkRequest(BaseModel):

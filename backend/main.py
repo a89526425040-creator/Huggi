@@ -1076,9 +1076,9 @@ def agent_status():
 def list_loras(x_huggi_key: Optional[str] = Header(default=None)):
     """Load LoRA files from the dedicated Hugging Face library repository."""
     require_app_key(x_huggi_key)
-    token = os.getenv("HF_LIBRARY_TOKEN")
-    if not token:
-        raise HTTPException(status_code=503, detail="Library account token is not configured")
+    # The configured LoRA repository is public, so a library token is optional.
+    # This avoids making public LoRA discovery depend on a separately configured secret.
+    token = os.getenv("HF_LIBRARY_TOKEN") or None
 
     repo_id = "Asyioni/1"
     revision = "main"

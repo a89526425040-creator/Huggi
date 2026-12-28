@@ -298,10 +298,20 @@ function setRunModelChoices(choices){
  if(Array.from(select.options).some(o=>o.value===previous))select.value=previous;
 }
 function applySpaceSupport(fields){
- const selected=!!selectedSpaceUrl(),supported=new Set(Array.isArray(fields)?fields:[]);
+ const selected=!!localStorage.getItem('huggi_generation_space_url'),supported=new Set(Array.isArray(fields)?fields:[]);
  const controls={prompt:'prompt',width:'width',height:'height',steps:'steps',guidance:'guidance',sampler:'sampler',scheduler:'scheduler',seed:'seed',randomizeSeed:'randomize_seed',genBudget:'gen_budget'};
  Object.entries(controls).forEach(([id,key])=>{const el=document.getElementById(id);if(!el)return;const disabled=selected&&!supported.has(key);el.disabled=disabled;const wrap=el.closest('.field');if(wrap)wrap.style.opacity=disabled?'.42':'';el.title=disabled?'Этот параметр отсутствует в выбранном Space':''});
- const loraPanel=document.getElementById('loraPanel');if(loraPanel){const disabled=selected&&!supported.has('loras');loraPanel.style.opacity=disabled?'.42':'';loraPanel.title=disabled?'Выбранный Space не принимает LoRA':'';loraPanel.querySelectorAll('input,button').forEach(el=>{el.disabled=disabled||el.disabled&&el.type==='range'})}
+ const loraPanel=document.getElementById('loraPanel');
+ if(loraPanel){
+  const disabled=selected&&!supported.has('loras');
+  loraPanel.style.opacity=disabled?'.42':'';
+  loraPanel.title=disabled?'Выбранный Space не принимает LoRA':'';
+  loraPanel.querySelectorAll('input,button').forEach(el=>{
+   const item=el.closest('.lora-item');
+   if(el.type==='range'&&item){const check=item.querySelector('.lora-check');el.disabled=disabled||!check?.checked;}
+   else el.disabled=disabled;
+  });
+ }
 }
 function loadSpaceSetting(){
  const mode=selectedSpaceMode(),key=mode==='run'?'huggi_run_space_url':'huggi_generation_space_url';
@@ -311,7 +321,7 @@ function loadSpaceSetting(){
  const status=document.getElementById(mode==='run'?'runSpaceStatus':'wrapperSpaceStatus');
  if(status)status.textContent=localStorage.getItem(key)?'Выбран Space: '+localStorage.getItem(key):(mode==='run'?'Новый Space ещё не проверен.':'Используется Space по умолчанию: JaxK49/Krea-2-Turbo_v2');
  let fields=[];try{fields=JSON.parse(localStorage.getItem(fieldsKey)||'[]')}catch(e){}
- applySpaceSupport(fields);
+ if(mode==='wrapper')applySpaceSupport(fields);
  if(mode==='run'){try{setRunModelChoices(JSON.parse(localStorage.getItem('huggi_run_space_models')||'[]'))}catch(e){}}
 }
 async function inspectAndSaveSpace(mode=selectedSpaceMode()){
@@ -325,7 +335,7 @@ async function inspectAndSaveSpace(mode=selectedSpaceMode()){
   localStorage.setItem(key,result.space_url);localStorage.setItem(fieldsKey,JSON.stringify(result.supported_fields||[]));
   if(run){localStorage.setItem('huggi_run_space_models',JSON.stringify(result.base_model_choices||[]));setRunModelChoices(result.base_model_choices||[])}
   input.value=result.space_url;
-  if(mode===selectedSpaceMode()){applySpaceSupport(result.supported_fields||[]);applyCreateInterface()}
+  if(mode===selectedSpaceMode()){if(!run)applySpaceSupport(result.supported_fields||[]);applyCreateInterface()}
   const inactive=(result.unsupported_fields||[]).length;
   status.textContent='Выбран: '+result.space_url+' · входов: '+result.input_count+' · неподдерживаемых настроек: '+inactive;
   alert('Space сохранён во вкладке '+(run?'«Новые Spaces · run»':'«Старые Spaces · wrapper»')+'.');
@@ -337,7 +347,7 @@ function resetSpaceSelection(mode=selectedSpaceMode()){
  if(run){localStorage.removeItem('huggi_run_space_models');}
  const input=document.getElementById(run?'runSpaceUrl':'wrapperSpaceUrl');if(input)input.value=run?'https://huggingface.co/spaces/SeanO12138/Krea-2-Turbo_v2-improved':'';
  const status=document.getElementById(run?'runSpaceStatus':'wrapperSpaceStatus');if(status)status.textContent=run?'Новый Space ещё не проверен.':'Используется Space по умолчанию: JaxK49/Krea-2-Turbo_v2';
- if(mode===selectedSpaceMode()){applySpaceSupport([]);applyCreateInterface()}
+ if(mode===selectedSpaceMode()){if(!run)applySpaceSupport([]);applyCreateInterface()}
  alert(run?'Настройки нового Space сброшены.':'Возвращён старый Space по умолчанию.');
 }
 function agentKey(){return localStorage.getItem('huggi_agent_key')||''}

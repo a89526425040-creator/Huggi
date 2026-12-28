@@ -1083,8 +1083,19 @@ def list_loras(x_huggi_key: Optional[str] = Header(default=None)):
     repo_id = "Asyioni/1"
     revision = "main"
     try:
-        api = HfApi(token=token)
-        info = api.model_info(repo_id, revision=revision, files_metadata=False)
+        # If a configured library token is expired or invalid, retry the public
+        # repository anonymously. This prevents a stale optional token from
+        # blocking access to a public LoRA library.
+        try:
+            info = HfApi(token=token).model_info(
+                repo_id, revision=revision, files_metadata=False
+            )
+        except Exception:
+            if not token:
+                raise
+            info = HfApi(token=None).model_info(
+                repo_id, revision=revision, files_metadata=False
+            )
         siblings = getattr(info, "siblings", None) or []
         files = [item.rfilename for item in siblings if getattr(item, "rfilename", None)]
         weight_files = [
@@ -1112,7 +1123,15 @@ def list_loras(x_huggi_key: Optional[str] = Header(default=None)):
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Could not read LoRA library {repo_id} ({type(exc).__name__})")
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", None)
+        response_text = getattr(response, "text", None)
+        diagnostic = f"Could not read LoRA library {repo_id} ({type(exc).__name__})"
+        if status_code:
+            diagnostic += f"; Hugging Face HTTP {status_code}"
+        if response_text:
+            diagnostic += f": {str(response_text)[:300]}"
+        raise HTTPException(status_code=502, detail=diagnostic)
 
 
 class LoraLinkRequest(BaseModel):

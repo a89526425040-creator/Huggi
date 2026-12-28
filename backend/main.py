@@ -1029,12 +1029,12 @@ def generate_image_stream(payload: GenerateRequest, x_huggi_key: Optional[str] =
     def event_stream():
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
-        yield "data: " + json.dumps({"type": "status", "status": "Подключаемся к Krea 2…"}, ensure_ascii=False) + "\\n\\n"
+        yield "data: " + json.dumps({"type": "status", "status": "Подключаемся к Krea 2…"}, ensure_ascii=False) + "\n\n"
         while True:
             item = updates.get()
             if item is sentinel:
                 break
-            yield "data: " + json.dumps(item, ensure_ascii=False) + "\\n\\n"
+            yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
 
     return StreamingResponse(
         event_stream(),

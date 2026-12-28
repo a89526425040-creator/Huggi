@@ -410,7 +410,7 @@ function getSelectedLoras(root='#loraList'){return Array.from(document.querySele
 function toggleAdvanced(){const p=document.getElementById('advancedPanel');p.classList.toggle('open');document.getElementById('arrow').textContent=p.classList.contains('open')?'－':'＋'}
 function showPage(name){if(name==='settings'){document.getElementById('agentKey').value='';loadSpaceSetting()}document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(name).classList.add('active');document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===name));if(name==='chat'){renderChat();loadGeminiModels();}window.scrollTo(0,0)}
 let generatedImages=[];
-function renderGallery(){const root=document.getElementById('galleryResults');if(!generatedImages.length){root.innerHTML='<div class="empty"><div class="big">▧</div><strong>Пока здесь пусто</strong><p>Создай первое изображение — оно появится здесь.</p></div>';return}root.innerHTML=generatedImages.map((item,i)=>'<div class="card"><img src="'+item.data_url+'" alt="Созданное изображение '+(i+1)+'" onclick="openImageViewer('+i+')" style="display:block;width:100%;height:auto;border-radius:12px;cursor:zoom-in"><div class="hint" style="margin-top:8px">Изображение '+(i+1)+'</div><button class="chip" style="margin-top:8px" onclick="downloadGenerated('+i+')">Сохранить изображение</button></div>').join('')}
+function renderGallery(){const root=document.getElementById('galleryResults');if(!generatedImages.length){root.innerHTML='<div class="empty"><div class="big">▧</div><strong>Пока здесь пусто</strong><p>Создай первое изображение — оно появится здесь.</p></div>';return}root.innerHTML=generatedImages.map((item,i)=>'<div class="card">'+(item.data_url?'<img src="'+item.data_url+'" alt="Изображение '+(i+1)+'" '+(item.status==='Готово'||item.status==='Промежуточный результат'?'onclick="openImageViewer('+i+')"':'')+' style="display:block;width:100%;height:auto;border-radius:12px;'+(item.data_url?'cursor:zoom-in':'')+'">':'<div class="empty" style="min-height:180px"><div class="big">✦</div><strong>Ожидание изображения</strong></div>')+'<div class="hint" style="margin-top:8px">Вариант '+(i+1)+' · '+escapeHtml(item.status||'Генерация…')+'</div>'+(item.status==='Готово'?'<button class="chip" style="margin-top:8px" onclick="downloadGenerated('+i+')">Сохранить изображение</button>':'')+'</div>').join('')}
 
 let viewerScale=1,viewerX=0,viewerY=0,viewerPts=new Map(),viewerDist=0,viewerBaseScale=1,viewerBaseX=0,viewerBaseY=0,viewerMid=null;
 function viewerApply(){document.getElementById('viewerImage').style.transform='translate('+viewerX+'px,'+viewerY+'px) scale('+viewerScale+')'}
@@ -424,6 +424,16 @@ function downloadGenerated(i){const item=generatedImages[i];if(!item)return;if(!
 function onHuggiSaveResult(success,message){if(success){const status=document.getElementById('generationStatus');if(status)status.textContent=message||'Изображение сохранено в галерею.';alert(message||'Изображение сохранено в галерею телефона.')}else{alert(message||'Не удалось сохранить изображение.')}}
 async function startGeneration(){if(selectedSpaceMode()==='run'){return startRunGeneration()}const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}const button=document.querySelector('.primary'),status=document.getElementById('generationStatus');const width=Number(document.getElementById('width').value),height=Number(document.getElementById('height').value);if(!Number.isInteger(width)||!Number.isInteger(height)||width<512||width>1536||height<512||height>1536||width%64!==0||height%64!==0){alert('Ширина и высота должны быть от 512 до 1536 px и кратны 64.');return}const seedText=document.getElementById('seed').value.trim();const randomizeSeed=document.getElementById('randomizeSeed').checked;const body={prompt:p,width,height,steps:Number(document.getElementById('steps').value),guidance:Number(document.getElementById('guidance').value),sampler:document.getElementById('sampler').value,scheduler:document.getElementById('scheduler').value,seed:seedText===''?2:Number(seedText),randomize_seed:randomizeSeed,gen_budget:Number(document.getElementById('genBudget').value),loras:getSelectedLoras(),space_url:selectedSpaceUrl()||null,space_mode:selectedSpaceMode()};button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';status.innerHTML='<span>Отправляем запрос в Krea 2. Не закрывай приложение: генерация может занять несколько минут.</span>';try{const result=await apiFetch('/api/generate','POST',body);if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');generatedImages=result.images.concat(generatedImages).slice(0,20);renderGallery();status.innerHTML='<span>Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».</span>';showPage('gallery')}catch(e){status.innerHTML='<span>Ошибка: '+escapeHtml(e.message)+'</span>';alert('Не удалось создать изображение: '+e.message)}finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}}
 
+async function streamRunGeneration(requestBody,onUpdate){
+ const key=agentKey();if(!key)throw new Error('Сначала добавь API-ключ в Настройках приложения.');
+ const response=await fetch(AGENT_URL+'/api/generate/stream',{method:'POST',headers:{'X-Huggi-Key':key,'Accept':'text/event-stream','Content-Type':'application/json'},body:JSON.stringify(requestBody)});
+ if(!response.ok){let detail='HTTP '+response.status;try{const j=await response.json();detail=j.detail||detail}catch(e){}throw new Error(detail)}
+ if(!response.body)throw new Error('Браузер не поддерживает потоковую передачу.');
+ const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='',finalResult=null;
+ while(true){const part=await reader.read();if(part.done)break;buffer+=decoder.decode(part.value,{stream:true});const chunks=buffer.split(/\n\n/);buffer=chunks.pop()||'';for(const chunk of chunks){const line=chunk.split('\n').find(x=>x.startsWith('data:'));if(!line)continue;let event;try{event=JSON.parse(line.slice(5).trim())}catch(e){continue}if(event.type==='error')throw new Error(event.error||'Ошибка генерации');if(event.type==='done')finalResult=event.result;onUpdate(event)}}
+ if(!finalResult)throw new Error('Поток завершился без готового результата.');
+ return finalResult;
+}
 async function startRunGeneration(){
  const prompt=document.getElementById('runPrompt').value.trim();
  if(!prompt){alert('Сначала введи промпт.');document.getElementById('runPrompt').focus();return}
@@ -437,27 +447,27 @@ async function startRunGeneration(){
  if(!Number.isFinite(megapixels)||megapixels<0.25||megapixels>4){alert('Размер должен быть от 0.25 до 4 мегапикселей.');return}
  const button=document.getElementById('runGenerateButton'),status=document.getElementById('runGenerationStatus');
  const body={prompt,mode:'text2image',edit_prompt:'',width,height,megapixels,steps,guidance,sampler:document.getElementById('runSampler').value,scheduler:document.getElementById('runScheduler').value,gen_budget:budget,context:document.getElementById('runContext').value,shot:document.getElementById('runShot').value,camera:document.getElementById('runCamera').value,lighting:document.getElementById('runLighting').value,lens:document.getElementById('runLens').value,skin_texture:document.getElementById('runSkin').value,auto_trigger_words:document.getElementById('runAutoTriggers').checked,variables:document.getElementById('runVariables').value,base_model:document.getElementById('runBaseModel').value,seed,randomize_seed:randomize,space_url:selectedSpaceUrl(),space_mode:'run',loras:getSelectedLoras('#runLoraList')};
+ const cards=Array.from({length:count},(_,index)=>({status:'В очереди',data_url:null,name:'huggi-'+(index+1)+'.png'}));
+ generatedImages=cards.concat(generatedImages).slice(0,20);renderGallery();showPage('gallery');
  button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем '+count+'…';
- status.textContent='Отправлено '+count+' отдельных запрос(а/ов) в новый Space. Генерация может занять несколько минут.';
+ status.textContent='Генерация выполняется. Галерея обновляется по мере поступления событий от Space.';
  try{
-  const requests=Array.from({length:count},(_,index)=>{
+  const results=await Promise.all(cards.map(async(card,index)=>{
    const requestBody={...body,seed:randomize?seed:(seed+index)%4294967296};
-   return apiFetch('/api/generate','POST',requestBody);
-  });
-  const settled=await Promise.allSettled(requests);
-  const successful=settled.filter(item=>item.status==='fulfilled'&&item.value?.ok&&Array.isArray(item.value.images)&&item.value.images.length);
-  const images=successful.flatMap(item=>item.value.images);
-  const failures=settled.length-successful.length;
-  if(!images.length){
-   const details=settled.filter(item=>item.status==='rejected').map(item=>item.reason?.message||'Ошибка запроса');
-   throw new Error(details.join(' · ')||'Сервис не вернул изображения.');
-  }
-  generatedImages=images.concat(generatedImages).slice(0,20);renderGallery();
-  status.textContent=failures
-   ?'Готово частично: получено '+images.length+' изображений из '+count+' запросов. Ошибок: '+failures+'. Открой вкладку «Галерея».'
-   :'Готово! Получено изображений: '+images.length+'. Открой вкладку «Галерея».';
-  showPage('gallery');
-  if(failures)alert('Получено '+images.length+' изображений из '+count+'. '+failures+' запрос(а/ов) завершились ошибкой.');
+   try{
+    const result=await streamRunGeneration(requestBody,event=>{
+     const target=generatedImages[index];if(!target)return;
+     if(event.type==='status')target.status=event.status||'Генерация…';
+     if(event.type==='preview'&&event.data_url){target.data_url=event.data_url;target.status='Промежуточный результат'}
+     renderGallery();
+    });
+    const target=generatedImages[index];if(target){const finalImage=result.images?.[result.images.length-1];if(finalImage){target.data_url=finalImage.data_url;target.name=finalImage.name||target.name;target.status='Готово'}else target.status='Нет изображения';renderGallery()}
+    return {ok:true};
+   }catch(error){const target=generatedImages[index];if(target){target.status='Ошибка: '+error.message;renderGallery()}return {ok:false,error:error.message}}
+  }));
+  const ok=results.filter(x=>x.ok).length,failed=results.length-ok;
+  status.textContent=ok?'Завершено: '+ok+' из '+count+' вариантов.'+(failed?' Ошибок: '+failed+'.':''):'Не удалось получить изображения.';
+  if(failed)alert('Успешно: '+ok+' из '+count+'. Ошибок: '+failed+'.');
  }catch(e){status.textContent='Ошибка: '+e.message;alert('Не удалось создать изображения: '+e.message)}
  finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}
 }

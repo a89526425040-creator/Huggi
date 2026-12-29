@@ -1024,7 +1024,6 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
                 "caption": entry.get("caption") if isinstance(entry, dict) else None,
             })
         if not images:
-            collect_image_entries(image_output_data, [])
             diagnostic = {
                 "selected_image_output_index": image_output_index,
                 "selected_image_component_id": image_output_component,

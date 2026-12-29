@@ -989,6 +989,44 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
 
         found_images = []
         collect_image_entries(image_output_data, found_images)
+
+        # Some custom Gradio Spaces publish the generated file through their
+        # HTML status/output component while returning gr.update() for Image.
+        # Inspect only declared HTML outputs as a secondary source; do not use
+        # Gallery/history outputs as a fallback.
+        html_output_samples = []
+        if payload.space_mode == "run":
+            for output_index, component_id in enumerate(generation_dependency.get("outputs") or []):
+                component = components_by_id.get(component_id) or {}
+                if str(component.get("type") or "").lower() != "html" or output_index >= len(output_data):
+                    continue
+                html_value = output_data[output_index]
+                if not isinstance(html_value, str):
+                    continue
+                html_output_samples.append({
+                    "index": output_index,
+                    "component_id": component_id,
+                    "html": html_value[:1400],
+                })
+                for match in re.findall(
+                    r'''(?:src|href)\\s*=\\s*["']([^"']+)["']''',
+                    html_value,
+                    flags=re.IGNORECASE,
+                ):
+                    candidate_url = match.replace("&amp;", "&")
+                    lower_url = candidate_url.lower().split("?", 1)[0]
+                    if (
+                        candidate_url.startswith(("http://", "https://", "/"))
+                        and (
+                            "/gradio_api/file=" in candidate_url
+                            or lower_url.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif"))
+                        )
+                    ):
+                        found_images.append(({"source": "html_output"}, {
+                            "url": candidate_url
+                        } if candidate_url.startswith(("http://", "https://")) else {
+                            "path": candidate_url
+                        }))
         images = []
         seen_sources = set()
         for entry, image_data in found_images:
@@ -1030,6 +1068,7 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
                 "returned_data_count": len(output_data),
                 "outputs": output_debug,
                 "selected_output_sample": str(image_output_data)[:1200],
+                "html_outputs": html_output_samples,
             }
             raise RuntimeError(
                 "Krea 2 completed but returned no downloadable images. "

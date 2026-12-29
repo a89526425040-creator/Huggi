@@ -963,6 +963,12 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
         else:
             output_data = []
 
+        components_by_id = {
+            item.get("id"): item
+            for item in (live_config.get("components") or [])
+            if isinstance(item, dict)
+        } if payload.space_mode == "run" else {}
+
         # The Space may report an upstream failure in its HTML status output
         # while Gradio marks the queue event as completed. Surface that reason
         # directly instead of misreporting it as a missing image.
@@ -1009,11 +1015,6 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
         image_output_component = None
         output_debug = []
         if payload.space_mode == "run":
-            components_by_id = {
-                item.get("id"): item
-                for item in (live_config.get("components") or [])
-                if isinstance(item, dict)
-            }
             output_ids = generation_dependency.get("outputs") or []
             for output_index, component_id in enumerate(output_ids):
                 component = components_by_id.get(component_id) or {}

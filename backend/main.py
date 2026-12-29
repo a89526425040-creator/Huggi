@@ -3,7 +3,6 @@ import re
 from typing import Optional
 
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from huggingface_hub import HfApi, hf_hub_url
@@ -197,7 +196,7 @@ def space_schema():
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
 
-    # Snapshot this exact account before queueing. The quota endpoint is account-level.
+    # Snapshot this exact account before queueing; quota is account-level.
     quota_before = _read_zero_gpu_quota(token)
 
     # Fixed diagnostic target; this endpoint does not accept arbitrary hosts.
@@ -672,7 +671,7 @@ def _read_zero_gpu_quota(token: str):
         return None
 
 
-def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = None, progress_callback=None):
+def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = None):
     """Route legacy wrapper and the full SeanO12138 /run payload through Gradio's authenticated queue."""
     import base64
     import json
@@ -894,61 +893,11 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
                 message = event.get("msg")
                 if message == "process_completed":
                     completed = event
-                    if progress_callback:
-                        progress_callback({"type": "status", "status": "Обработка результата…"})
                     break
                 if message in ("process_error", "error"):
                     raise RuntimeError("Krea 2 upstream error: " + json.dumps(event, ensure_ascii=False)[:2000])
                 if message == "close_stream":
                     break
-                if progress_callback and message in ("process_starts", "process_generating"):
-                    progress_callback({
-                        "type": "status",
-                        "status": "Krea 2: " + ("генерация изображения…" if message == "process_generating" else "подготовка…"),
-                        "event": message,
-                    })
-                    # Some Gradio Spaces publish intermediate images in process_generating.
-                    # Forward only image payloads actually present in that event.
-                    preview_data = ((event.get("output") or {}).get("data") or [])
-                    preview_entries = []
-                    def find_preview_entries(value):
-                        if isinstance(value, dict):
-                            candidate = value.get("image") if isinstance(value.get("image"), dict) else value
-                            if isinstance(candidate, dict) and (candidate.get("url") or candidate.get("path")):
-                                preview_entries.append(candidate)
-                                return
-                            for child in value.values():
-                                find_preview_entries(child)
-                        elif isinstance(value, list):
-                            for child in value:
-                                find_preview_entries(child)
-                    find_preview_entries(preview_data)
-                    for preview in preview_entries[:2]:
-                        preview_url = preview.get("url")
-                        preview_path = preview.get("path")
-                        if not preview_url and preview_path:
-                            preview_url = base + "/gradio_api/file=" + urllib.parse.quote(str(preview_path), safe="/")
-                        if preview_url and preview_url.startswith("/"):
-                            preview_url = base + preview_url
-                        if not preview_url or not preview_url.startswith(base + "/"):
-                            continue
-                        try:
-                            preview_req = urllib.request.Request(preview_url, headers={
-                                "X-HF-Authorization": f"Bearer {token}",
-                                "User-Agent": "Huggi-Agent/0.2",
-                            })
-                            with urllib.request.urlopen(preview_req, timeout=30) as preview_response:
-                                preview_type = preview_response.headers.get("Content-Type", "image/png").split(";")[0]
-                                preview_bytes = preview_response.read(12 * 1024 * 1024 + 1)
-                            if preview_type.startswith("image/") and len(preview_bytes) <= 12 * 1024 * 1024:
-                                progress_callback({
-                                    "type": "preview",
-                                    "data_url": "data:" + preview_type + ";base64," + base64.b64encode(preview_bytes).decode("ascii"),
-                                    "name": preview.get("orig_name") or "huggi-preview.png",
-                                })
-                        except Exception:
-                            # Preview delivery is best-effort; it must never fail generation.
-                            pass
 
         if not completed:
             raise RuntimeError("Krea 2 завершила соединение без результата")
@@ -1193,51 +1142,6 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
 @app.post("/api/generate")
 def generate_image(payload: GenerateRequest, x_huggi_key: Optional[str] = Header(default=None)):
     return _generate_image_impl(payload, x_huggi_key)
-
-
-@app.post("/api/generate/stream")
-def generate_image_stream(payload: GenerateRequest, x_huggi_key: Optional[str] = Header(default=None)):
-    """SSE wrapper for live status and any intermediate images exposed by the Space."""
-    import json
-    import queue
-    import threading
-
-    require_app_key(x_huggi_key)
-    if payload.space_mode != "run":
-        raise HTTPException(status_code=400, detail="Потоковый просмотр доступен для нового API /run.")
-
-    updates = queue.Queue()
-    sentinel = object()
-
-    def publish(update):
-        updates.put(update)
-
-    def worker():
-        try:
-            result = _generate_image_impl(payload, x_huggi_key, progress_callback=publish)
-            publish({"type": "done", "result": result})
-        except HTTPException as exc:
-            publish({"type": "error", "error": str(exc.detail)})
-        except Exception as exc:
-            publish({"type": "error", "error": str(exc)})
-        finally:
-            updates.put(sentinel)
-
-    def event_stream():
-        thread = threading.Thread(target=worker, daemon=True)
-        thread.start()
-        yield "data: " + json.dumps({"type": "status", "status": "Подключаемся к Krea 2…"}, ensure_ascii=False) + "\n\n"
-        while True:
-            item = updates.get()
-            if item is sentinel:
-                break
-            yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
-
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
 
 
 @app.get("/api/agent/status")

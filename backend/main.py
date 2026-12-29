@@ -196,6 +196,9 @@ def space_schema():
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
 
+    # Snapshot this exact account before queueing. The quota endpoint is account-level.
+    quota_before = _read_zero_gpu_quota(token)
+
     # Fixed diagnostic target; this endpoint does not accept arbitrary hosts.
     base = "https://seano12138-krea-2-turbo-v2-improved.hf.space"
     headers = {
@@ -638,6 +641,34 @@ class GenerateRequest(BaseModel):
     auto_trigger_words: bool = True
     variables: str = ""
     base_model: str = "Serendipity-V3-Fp8.safetensors"
+
+
+
+def _read_zero_gpu_quota(token: str):
+    """Read the account-level ZeroGPU quota. Return None if this token cannot read billing usage."""
+    import json
+    import urllib.request
+    request = urllib.request.Request(
+        "https://huggingface.co/api/spaces/zero-gpu/quota",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "Huggi-Agent/0.2",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        remaining = data.get("current", data.get("remaining"))
+        return {
+            "base": data.get("base"),
+            "remaining": remaining,
+            "resets_at": data.get("resetsAt", data.get("resets_at")),
+            "overquota_used": data.get("overquotaUsed", data.get("overquota_used")),
+        }
+    except Exception:
+        return None
 
 
 def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = None, progress_callback=None):
@@ -1095,9 +1126,56 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
             )
         if active_account:
             _record_successful_generation(active_account["id"])
+        quota_after = _read_zero_gpu_quota(token)
+        quota_spent = None
+        if quota_before and quota_after:
+            before_remaining = quota_before.get("remaining")
+            after_remaining = quota_after.get("remaining")
+            if isinstance(before_remaining, (int, float)) and isinstance(after_remaining, (int, float)):
+                quota_spent = max(0, before_remaining - after_remaining)
+        generation_metadata = {
+            "space_mode": payload.space_mode,
+            "account": {
+                "id": active_account.get("id") if active_account else None,
+                "label": active_account.get("label") if active_account else "HF_GENERATOR_TOKEN",
+                "username": active_account.get("hf_username") if active_account else None,
+            },
+            "quota": {
+                "before": quota_before,
+                "after": quota_after,
+                "spent": quota_spent,
+                "unit": "GPU-seconds",
+                "note": None if quota_spent is not None else "Не удалось получить оба снимка квоты. Проверь разрешение Billing → Read billing usage and payment method status.",
+            },
+            "parameters": {
+                "width": width,
+                "height": height,
+                "resolution": f"{width}×{height}",
+                "steps": payload.steps,
+                "cfg": float(payload.guidance),
+                "sampler": payload.sampler,
+                "scheduler": payload.scheduler,
+                "seed": seed,
+                "random_seed": randomize,
+                "gpu_budget": payload.gen_budget,
+                "space_mode": payload.space_mode,
+                "base_model": payload.base_model if payload.space_mode == "run" else "pornmasterKrea2_v2TurboInt8.safetensors",
+                "megapixels": float(payload.megapixels) if payload.space_mode == "run" else 1.4,
+                "loras": lora_rows,
+                "context": payload.context if payload.space_mode == "run" else "",
+                "shot": payload.shot if payload.space_mode == "run" else "",
+                "camera": payload.camera if payload.space_mode == "run" else "",
+                "lighting": payload.lighting if payload.space_mode == "run" else "",
+                "lens": payload.lens if payload.space_mode == "run" else "",
+                "skin_texture": payload.skin_texture if payload.space_mode == "run" else "",
+            },
+        }
+        for image in images:
+            image["metadata"] = generation_metadata
         return {
             "ok": True,
             "images": images,
+            "metadata": generation_metadata,
             "status": "Готово",
             "seed": seed,
         }

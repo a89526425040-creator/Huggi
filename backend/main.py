@@ -1009,7 +1009,7 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
                     "html": html_value[:1400],
                 })
                 for match in re.findall(
-                    r'''(?:src|href)\\s*=\\s*["']([^"']+)["']''',
+                    r'''(?:src|href)\s*=\s*["']([^"']+)["']''',
                     html_value,
                     flags=re.IGNORECASE,
                 ):

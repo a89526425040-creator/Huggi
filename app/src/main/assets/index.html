@@ -131,6 +131,7 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
    </div>
   </div>
  </div>
+ <div class="card" style="margin-top:12px"><div class="labelrow"><strong>Квота ZeroGPU по аккаунтам</strong><button class="chip" onclick="loadZeroGpuQuotas()">↻ Обновить</button></div><div id="wrapperGpuQuota" class="hint">Загружаем квоты Hugging Face…</div><div class="hint" style="margin-top:8px">Проверка не запускает генерацию. Автообновление каждые 5 минут.</div></div>
  <button class="primary" onclick="startGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
  <div id="generationStatus" class="note" role="status"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span>Генерация выполняется через твой второй аккаунт Hugging Face. Первый запуск может занять некоторое время.</span></div>
  </div>
@@ -201,7 +202,8 @@ textarea,input,select{font:inherit;color:var(--text);outline:none}textarea{width
    </select>
    <div class="hint" style="margin-top:8px">Каждый вариант создаётся отдельным запросом к Space. При отключённом случайном seed варианты получат разные seed.</div>
   </div>
-  <button class="primary" id="runGenerateButton" onclick="startRunGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
+  <div class="card" style="margin-top:12px"><div class="labelrow"><strong>Квота ZeroGPU по аккаунтам</strong><button class="chip" onclick="loadZeroGpuQuotas()">↻ Обновить</button></div><div id="runGpuQuota" class="hint">Загружаем квоты Hugging Face…</div><div class="hint" style="margin-top:8px">Проверка не запускает генерацию. Автообновление каждые 5 минут.</div></div>
+ <button class="primary" id="runGenerateButton" onclick="startRunGeneration()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение</button>
   <div id="runGenerationStatus" class="note" role="status"><span>Генерация через SeanO12138/Krea-2-Turbo_v2-improved.</span></div>
  </div>
 
@@ -354,6 +356,10 @@ function resetSpaceSelection(mode=selectedSpaceMode()){
 function agentKey(){return localStorage.getItem('huggi_agent_key')||''}
 function saveAgentKey(){const k=document.getElementById('agentKey').value.trim();if(!k){alert('Вставь API-ключ из Render.');return}localStorage.setItem('huggi_agent_key',k);document.getElementById('agentKey').value='';document.getElementById('agentConnection').textContent='Ключ сохранён';alert('Ключ сохранён на этом устройстве.');}
 async function apiFetch(path,method='GET',body=null){const key=agentKey();if(!key)throw new Error('Сначала добавь API-ключ в Настройках приложения.');const headers={'X-Huggi-Key':key,'Accept':'application/json'};if(body)headers['Content-Type']='application/json';const r=await fetch(AGENT_URL+path,{method,headers,body:body?JSON.stringify(body):undefined});if(!r.ok){let detail='HTTP '+r.status;try{const j=await r.json();detail=j.detail||detail}catch(e){}throw new Error(detail)}return await r.json()}
+function formatGpuReset(value){if(!value)return 'время сброса пока не указано';const d=new Date(value);if(Number.isNaN(d.getTime()))return 'сброс: '+value;return 'сброс: '+d.toLocaleString()}
+function renderZeroGpuQuota(data){const targets=['wrapperGpuQuota','runGpuQuota'];targets.forEach(id=>{const root=document.getElementById(id);if(!root)return;if(!data||!Array.isArray(data.accounts)){root.textContent='Не удалось прочитать список аккаунтов.';return}if(!data.accounts.length){root.textContent='В базе пока нет генераторных аккаунтов.';return}root.innerHTML=data.accounts.map(a=>{if(!a.ok)return '<div style="padding:9px 0;border-top:1px solid #30394b"><strong>'+escapeHtml(a.label)+' · '+escapeHtml(a.hf_username)+'</strong><div class="hint" style="color:#ffb1a8">'+escapeHtml(a.error||'Ошибка получения квоты')+'</div></div>';const remaining=Number(a.remaining),base=Number(a.base),pct=base>0?Math.max(0,Math.min(100,remaining/base*100)):0;return '<div style="padding:10px 0;border-top:1px solid #30394b"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>'+escapeHtml(a.label)+' · '+escapeHtml(a.hf_username)+'</strong><strong>'+Math.round(remaining).toLocaleString()+' / '+Math.round(base).toLocaleString()+' GPU-сек.</strong></div><div style="height:7px;background:#252d3b;border-radius:8px;overflow:hidden;margin:7px 0"><div style="height:100%;width:'+pct+'%;background:'+(pct<15?'#e49b62':'#8c7bff')+';border-radius:8px"></div></div><div class="hint">'+formatGpuReset(a.resets_at)+(Number(a.overquota_used)>0?' · сверх квоты использовано: '+Math.round(Number(a.overquota_used))+' сек.':'')+'</div></div>'}).join('')})}
+async function loadZeroGpuQuotas(){const targets=['wrapperGpuQuota','runGpuQuota'];targets.forEach(id=>{const root=document.getElementById(id);if(root&&!root.dataset.loaded)root.textContent='Проверяем квоты всех аккаунтов…'});try{const data=await apiFetch('/api/admin/generator-accounts/zero-gpu-quota');renderZeroGpuQuota(data);targets.forEach(id=>{const root=document.getElementById(id);if(root)root.dataset.loaded='1'})}catch(e){targets.forEach(id=>{const root=document.getElementById(id);if(root)root.textContent='Ошибка проверки квот: '+e.message})}}
+
 let chatHistory=[];
 try{chatHistory=JSON.parse(localStorage.getItem('huggi_chat_history')||'[]');if(!Array.isArray(chatHistory))chatHistory=[];}catch(e){chatHistory=[];}
 function saveChatHistory(){localStorage.setItem('huggi_chat_history',JSON.stringify(chatHistory.slice(-40)));}
@@ -474,6 +480,8 @@ async function startRunGeneration(){
 }
 document.getElementById('runPrompt').addEventListener('input',e=>document.getElementById('runCount').textContent=e.target.value.length);
 applyCreateInterface();
+loadZeroGpuQuotas();
+setInterval(loadZeroGpuQuotas,300000);
 
 </script>
 </body></html>

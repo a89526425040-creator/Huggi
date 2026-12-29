@@ -455,16 +455,6 @@ function downloadGenerated(i){const item=generatedImages[i];if(!item)return;if(!
 function onHuggiSaveResult(success,message){if(success){const status=document.getElementById('generationStatus');if(status)status.textContent=message||'Изображение сохранено в галерею.';alert(message||'Изображение сохранено в галерею телефона.')}else{alert(message||'Не удалось сохранить изображение.')}}
 async function startGeneration(){if(selectedSpaceMode()==='run'){return startRunGeneration()}const p=promptBox.value.trim();if(!p){alert('Сначала опиши изображение в поле запроса.');promptBox.focus();return}const button=document.querySelector('.primary'),status=document.getElementById('generationStatus');const width=Number(document.getElementById('width').value),height=Number(document.getElementById('height').value);if(!Number.isInteger(width)||!Number.isInteger(height)||width<512||width>1536||height<512||height>1536||width%64!==0||height%64!==0){alert('Ширина и высота должны быть от 512 до 1536 px и кратны 64.');return}const seedText=document.getElementById('seed').value.trim();const randomizeSeed=document.getElementById('randomizeSeed').checked;const body={prompt:p,width,height,steps:Number(document.getElementById('steps').value),guidance:Number(document.getElementById('guidance').value),sampler:document.getElementById('sampler').value,scheduler:document.getElementById('scheduler').value,seed:seedText===''?2:Number(seedText),randomize_seed:randomizeSeed,gen_budget:Number(document.getElementById('genBudget').value),loras:getSelectedLoras(),space_url:selectedSpaceUrl()||null,space_mode:selectedSpaceMode()};button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем…';status.innerHTML='<span>Отправляем запрос в Krea 2. Не закрывай приложение: генерация может занять несколько минут.</span>';try{const result=await apiFetch('/api/generate','POST',body);if(!result.ok||!Array.isArray(result.images)||!result.images.length)throw new Error('Сервис не вернул изображения.');generatedImages=result.images.map(image=>({...image,metadata:result.metadata||image.metadata})).concat(generatedImages).slice(0,20);renderGallery();status.innerHTML='<span>Готово! Получено изображений: '+result.images.length+'. Открой вкладку «Галерея».</span>';showPage('gallery')}catch(e){status.innerHTML='<span>Ошибка: '+escapeHtml(e.message)+'</span>';alert('Не удалось создать изображение: '+e.message)}finally{button.disabled=false;button.style.opacity='1';button.innerHTML='<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Создать изображение'}}
 
-async function streamRunGeneration(requestBody,onUpdate){
- const key=agentKey();if(!key)throw new Error('Сначала добавь API-ключ в Настройках приложения.');
- const response=await fetch(AGENT_URL+'/api/generate/stream',{method:'POST',headers:{'X-Huggi-Key':key,'Accept':'text/event-stream','Content-Type':'application/json'},body:JSON.stringify(requestBody)});
- if(!response.ok){let detail='HTTP '+response.status;try{const j=await response.json();detail=j.detail||detail}catch(e){}throw new Error(detail)}
- if(!response.body)throw new Error('Браузер не поддерживает потоковую передачу.');
- const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='',finalResult=null;
- while(true){const part=await reader.read();if(part.done)break;buffer+=decoder.decode(part.value,{stream:true});const chunks=buffer.split(/\n\n/);buffer=chunks.pop()||'';for(const chunk of chunks){const line=chunk.split('\n').find(x=>x.startsWith('data:'));if(!line)continue;let event;try{event=JSON.parse(line.slice(5).trim())}catch(e){continue}if(event.type==='error')throw new Error(event.error||'Ошибка генерации');if(event.type==='done')finalResult=event.result;onUpdate(event)}}
- if(!finalResult)throw new Error('Поток завершился без готового результата.');
- return finalResult;
-}
 async function startRunGeneration(){
  const prompt=document.getElementById('runPrompt').value.trim();
  if(!prompt){alert('Сначала введи промпт.');document.getElementById('runPrompt').focus();return}
@@ -481,18 +471,14 @@ async function startRunGeneration(){
  const cards=Array.from({length:count},(_,index)=>({status:'В очереди',data_url:null,name:'huggi-'+(index+1)+'.png'}));
  generatedImages=cards.concat(generatedImages).slice(0,20);renderGallery();showPage('gallery');
  button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем '+count+'…';
- status.textContent='Генерация выполняется. Галерея обновляется по мере поступления событий от Space.';
+ status.textContent='Генерация выполняется. Изображение появится после полного завершения.';
  try{
   const results=[];
   // Run requested variants one by one so before/after account quota snapshots do not overlap.
   for(let index=0;index<cards.length;index++){
    const card=cards[index],requestBody={...body,seed:randomize?seed:(seed+index)%4294967296};
    try{
-    const result=await streamRunGeneration(requestBody,event=>{
-     if(event.type==='status')card.status=event.status||'Генерация…';
-     if(event.type==='preview'&&event.data_url){card.data_url=event.data_url;card.status='Промежуточный результат'}
-     renderGallery();
-    });
+    const result=await apiFetch('/api/generate','POST',requestBody);
     const finalImage=result.images?.[0];if(finalImage){card.data_url=finalImage.data_url;card.name=finalImage.name||card.name;card.metadata=result.metadata||finalImage.metadata;card.status='Готово'}else card.status='Нет изображения';renderGallery();
     results.push({ok:true});
    }catch(error){card.status='Ошибка: '+error.message;renderGallery();results.push({ok:false,error:error.message})}

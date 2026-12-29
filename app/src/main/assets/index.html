@@ -483,19 +483,20 @@ async function startRunGeneration(){
  button.disabled=true;button.style.opacity='.6';button.textContent='Генерируем '+count+'…';
  status.textContent='Генерация выполняется. Галерея обновляется по мере поступления событий от Space.';
  try{
-  const results=await Promise.all(cards.map(async(card,index)=>{
-   const requestBody={...body,seed:randomize?seed:(seed+index)%4294967296};
+  const results=[];
+  // Run requested variants one by one so before/after account quota snapshots do not overlap.
+  for(let index=0;index<cards.length;index++){
+   const card=cards[index],requestBody={...body,seed:randomize?seed:(seed+index)%4294967296};
    try{
     const result=await streamRunGeneration(requestBody,event=>{
-     const target=card;
-     if(event.type==='status')target.status=event.status||'Генерация…';
-     if(event.type==='preview'&&event.data_url){target.data_url=event.data_url;target.status='Промежуточный результат'}
+     if(event.type==='status')card.status=event.status||'Генерация…';
+     if(event.type==='preview'&&event.data_url){card.data_url=event.data_url;card.status='Промежуточный результат'}
      renderGallery();
     });
-    const target=card;const finalImage=result.images?.[0];if(finalImage){target.data_url=finalImage.data_url;target.name=finalImage.name||target.name;target.metadata=result.metadata||finalImage.metadata;target.status='Готово'}else target.status='Нет изображения';renderGallery();
-    return {ok:true};
-   }catch(error){const target=generatedImages[index];if(target){target.status='Ошибка: '+error.message;renderGallery()}return {ok:false,error:error.message}}
-  }));
+    const finalImage=result.images?.[0];if(finalImage){card.data_url=finalImage.data_url;card.name=finalImage.name||card.name;card.metadata=result.metadata||finalImage.metadata;card.status='Готово'}else card.status='Нет изображения';renderGallery();
+    results.push({ok:true});
+   }catch(error){card.status='Ошибка: '+error.message;renderGallery();results.push({ok:false,error:error.message})}
+  }
   const ok=results.filter(x=>x.ok).length,failed=results.length-ok;
   status.textContent=ok?'Завершено: '+ok+' из '+count+' вариантов.'+(failed?' Ошибок: '+failed+'.':''):'Не удалось получить изображения.';
   if(failed)alert('Успешно: '+ok+' из '+count+'. Ошибок: '+failed+'.');

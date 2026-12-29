@@ -1282,6 +1282,60 @@ class GeneratorAccountCreate(BaseModel):
     token: str
 
 
+@app.get("/api/admin/generator-accounts/zero-gpu-quota")
+def generator_accounts_zero_gpu_quota(x_huggi_key: Optional[str] = Header(default=None)):
+    """Read ZeroGPU quota separately for every saved HF generator account."""
+    import json
+    import urllib.error
+    import urllib.request
+
+    require_app_key(x_huggi_key)
+    try:
+        _ensure_accounts_table()
+        with _accounts_db_connection() as conn:
+            rows = conn.execute(
+                "SELECT id, label, hf_username, token_ciphertext FROM generator_accounts ORDER BY id"
+            ).fetchall()
+        cipher = _token_cipher()
+        results = []
+        for row in rows:
+            item = {"id": row["id"], "label": row["label"], "hf_username": row["hf_username"]}
+            try:
+                token = cipher.decrypt(row["token_ciphertext"].encode("ascii")).decode("utf-8")
+                request = urllib.request.Request(
+                    "https://huggingface.co/api/spaces/zero-gpu/quota",
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Accept": "application/json",
+                        "User-Agent": "Huggi-Agent/0.2",
+                    },
+                    method="GET",
+                )
+                with urllib.request.urlopen(request, timeout=15) as response:
+                    quota = json.loads(response.read().decode("utf-8"))
+                item.update({
+                    "ok": True,
+                    "base": quota.get("base"),
+                    "remaining": quota.get("current", quota.get("remaining")),
+                    "resets_at": quota.get("resetsAt", quota.get("resets_at")),
+                    "overquota_used": quota.get("overquotaUsed", quota.get("overquota_used")),
+                })
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401, 403):
+                    message = "У токена нет разрешения Billing → Read billing usage and payment method status."
+                else:
+                    message = f"Hugging Face вернул HTTP {exc.code}."
+                item.update({"ok": False, "error": message})
+            except Exception as exc:
+                item.update({"ok": False, "error": f"Не удалось получить квоту ({type(exc).__name__})."})
+            results.append(item)
+        return {"ok": True, "count": len(results), "accounts": results}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Не удалось проверить GPU-квоты ({type(exc).__name__})") from None
+
+
 @app.post("/api/admin/generator-accounts")
 def add_generator_account(payload: GeneratorAccountCreate, x_huggi_key: Optional[str] = Header(default=None)):
     """Validate and store an authorized HF token encrypted in PostgreSQL."""

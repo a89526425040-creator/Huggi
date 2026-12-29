@@ -932,6 +932,25 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
         else:
             output_data = []
 
+        # The Space may report an upstream failure in its HTML status output
+        # while Gradio marks the queue event as completed. Surface that reason
+        # directly instead of misreporting it as a missing image.
+        if payload.space_mode == "run":
+            for output_index, component_id in enumerate(generation_dependency.get("outputs") or []):
+                component = components_by_id.get(component_id) or {}
+                if str(component.get("type") or "").lower() != "html" or output_index >= len(output_data):
+                    continue
+                html_value = output_data[output_index]
+                if not isinstance(html_value, str):
+                    continue
+                plain_status = re.sub(r"<[^>]+>", " ", html_value)
+                plain_status = re.sub(r"\\s+", " ", plain_status).strip()
+                if "ZeroGPU" in plain_status and ("配额不足" in plain_status or "quota" in plain_status.lower()):
+                    raise RuntimeError(
+                        "У Space Krea 2 закончилась квота ZeroGPU. "
+                        + plain_status[:900]
+                    )
+
         def collect_image_entries(value, found):
             if isinstance(value, dict):
                 candidate = value.get("image") if isinstance(value.get("image"), dict) else value

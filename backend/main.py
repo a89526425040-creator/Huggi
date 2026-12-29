@@ -125,7 +125,8 @@ def _is_quota_exhaustion_error(error: Exception) -> bool:
     markers = ("zerogpu quota", "zero gpu quota", "quota exceeded", "quota exhausted",
                "daily quota", "daily limit", "overquota", "insufficient credits",
                "not enough credits", "credits exhausted", "gpu-seconds exhausted",
-               "gpu seconds exhausted")
+               "gpu seconds exhausted", "квота zerogpu", "zerogpu 配额不足",
+               "配额不足", "配额已用完", "配额耗尽")
     return any(marker in message for marker in markers)
 
 

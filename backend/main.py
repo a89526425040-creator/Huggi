@@ -924,7 +924,13 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
             detail = completed.get("output") or completed.get("error") or completed
             raise RuntimeError("Krea 2 generation error: " + json.dumps(detail, ensure_ascii=False)[:2000])
 
-        output_data = ((completed.get("output") or {}).get("data") or [])
+        raw_output = completed.get("output") or {}
+        if isinstance(raw_output, dict):
+            output_data = raw_output.get("data") or []
+        elif isinstance(raw_output, list):
+            output_data = raw_output
+        else:
+            output_data = []
 
         def collect_image_entries(value, found):
             if isinstance(value, dict):
@@ -937,24 +943,48 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
             elif isinstance(value, list):
                 for child in value:
                     collect_image_entries(child, found)
+            elif isinstance(value, str):
+                # Some Gradio components serialize a file as a bare URL/path.
+                lower = value.lower().split("?", 1)[0]
+                if value.startswith(("http://", "https://", "/")) and (
+                    "/gradio_api/file=" in value or lower.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif"))
+                ):
+                    found.append(({}, {"url": value} if value.startswith(("http://", "https://")) else {"path": value}))
 
-        # /run can return the main Image and a separate Gallery/history output.
-        # Select only the first declared Image component as the final result.
+        # Prefer the declared Image output. If the Space changed its output
+        # serialization, retain a precise diagnostic rather than silently using
+        # Gallery/history images as the final generation result.
         image_output_data = output_data
+        image_output_index = None
+        image_output_component = None
+        output_debug = []
         if payload.space_mode == "run":
             components_by_id = {
                 item.get("id"): item
                 for item in (live_config.get("components") or [])
                 if isinstance(item, dict)
             }
-            image_output_index = None
-            for output_index, component_id in enumerate(generation_dependency.get("outputs") or []):
+            output_ids = generation_dependency.get("outputs") or []
+            for output_index, component_id in enumerate(output_ids):
                 component = components_by_id.get(component_id) or {}
-                if str(component.get("type") or "").lower() == "image":
+                component_type = str(component.get("type") or "").lower()
+                output_value = output_data[output_index] if output_index < len(output_data) else None
+                output_debug.append({
+                    "index": output_index,
+                    "component_id": component_id,
+                    "component_type": component_type or "unknown",
+                    "data_type": type(output_value).__name__,
+                    "data_keys": list(output_value.keys())[:12] if isinstance(output_value, dict) else None,
+                    "data_length": len(output_value) if isinstance(output_value, (list, str)) else None,
+                })
+                if image_output_index is None and component_type == "image":
                     image_output_index = output_index
-                    break
+                    image_output_component = component_id
             if image_output_index is None or image_output_index >= len(output_data):
-                raise RuntimeError("Не удалось определить основной Image-выход Space; история галереи не будет использоваться как результат.")
+                raise RuntimeError(
+                    "Не удалось определить основной Image-выход Space. "
+                    + json.dumps({"declared_outputs": output_debug, "returned_data_count": len(output_data)}, ensure_ascii=False)[:1600]
+                )
             image_output_data = [output_data[image_output_index]]
 
         found_images = []
@@ -994,7 +1024,18 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
                 "caption": entry.get("caption") if isinstance(entry, dict) else None,
             })
         if not images:
-            raise RuntimeError("Krea 2 completed but returned no downloadable images")
+            collect_image_entries(image_output_data, [])
+            diagnostic = {
+                "selected_image_output_index": image_output_index,
+                "selected_image_component_id": image_output_component,
+                "returned_data_count": len(output_data),
+                "outputs": output_debug,
+                "selected_output_sample": str(image_output_data)[:1200],
+            }
+            raise RuntimeError(
+                "Krea 2 completed but returned no downloadable images. "
+                + json.dumps(diagnostic, ensure_ascii=False)[:2600]
+            )
         if active_account:
             _record_successful_generation(active_account["id"])
         return {

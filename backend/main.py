@@ -196,8 +196,6 @@ def space_schema():
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
 
-    # Snapshot this exact account before queueing; quota is account-level.
-    quota_before = _read_zero_gpu_quota(token)
 
     # Fixed diagnostic target; this endpoint does not accept arbitrary hosts.
     base = "https://seano12138-krea-2-turbo-v2-improved.hf.space"
@@ -691,6 +689,9 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
     token = active_account["token"] if active_account else os.getenv("HF_GENERATOR_TOKEN")
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
+
+    # Snapshot the selected generator account before this generation.
+    quota_before = _read_zero_gpu_quota(token)
 
     prompt = payload.prompt.strip()
     if not prompt:

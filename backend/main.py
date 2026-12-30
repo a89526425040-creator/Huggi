@@ -137,7 +137,8 @@ def _record_successful_generation(account_id: int):
     with _accounts_db_connection() as conn:
         conn.execute(
             """UPDATE generator_accounts
-               SET successful_generations = successful_generations + 1, updated_at = NOW()
+               SET successful_generations = successful_generations + 1,
+                   quota_failures = 0, updated_at = NOW()
                WHERE id = %s""",
             (account_id,),
         )

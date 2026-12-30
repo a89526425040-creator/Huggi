@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from huggingface_hub import HfApi, hf_hub_url
 
 # Generator-account vault: credentials are encrypted at rest in Render PostgreSQL.
-# This vault does not rotate accounts to evade exhausted free-tier quotas.
+# On quota errors, ask for one lower-resolution retry before moving to the next saved account.
 def _accounts_db_connection():
     import psycopg
     from psycopg.rows import dict_row
@@ -48,6 +48,12 @@ def _ensure_accounts_table():
         conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS successful_generations INTEGER NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS quota_blocked BOOLEAN NOT NULL DEFAULT FALSE")
         conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS quota_blocked_at TIMESTAMPTZ")
+        conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS quota_failures INTEGER NOT NULL DEFAULT 0")
+        # Clear legacy one-hour quota blocks once; new blocks are only created after two
+        # consecutive quota failures for the same account.
+        conn.execute("""UPDATE generator_accounts
+                        SET quota_blocked = FALSE, quota_blocked_at = NULL
+                        WHERE quota_blocked = TRUE AND quota_failures = 0""")
         conn.execute("UPDATE generator_accounts SET quota_blocked_at = updated_at WHERE quota_blocked = TRUE AND quota_blocked_at IS NULL")
 
 
@@ -59,30 +65,11 @@ def _generation_limit():
         return 8
 
 
-def _quota_retry_minutes():
-    """Retry a quota-blocked account periodically instead of blocking it forever."""
-    try:
-        value = int(os.getenv("HUGGI_QUOTA_RETRY_MINUTES", "60"))
-        return max(5, min(value, 1440))
-    except (TypeError, ValueError):
-        return 60
-
-
 def _get_active_generator_account():
-    """Select the first eligible account and automatically retry expired quota blocks."""
+    """Select the first eligible account; quota-blocked accounts stay skipped until manually unblocked."""
     _ensure_accounts_table()
     limit = _generation_limit()
-    retry_minutes = _quota_retry_minutes()
     with _accounts_db_connection() as conn:
-        # A quota block is temporary: after the retry window, let the account try again.
-        conn.execute(
-            """UPDATE generator_accounts
-               SET quota_blocked = FALSE, quota_blocked_at = NULL,
-                   successful_generations = 0, updated_at = NOW()
-               WHERE quota_blocked = TRUE
-                 AND quota_blocked_at <= NOW() - (%s * INTERVAL '1 minute')""",
-            (retry_minutes,),
-        )
         row = conn.execute(
             """SELECT id, label, hf_username, token_ciphertext, successful_generations
                FROM generator_accounts
@@ -102,14 +89,20 @@ def _get_active_generator_account():
     return row
 
 
-def _mark_generator_quota_exhausted(account_id: int):
+def _register_generator_quota_failure(account_id: int) -> int:
+    """Count quota failures for this account; block it only on the second failure."""
     with _accounts_db_connection() as conn:
-        conn.execute(
+        row = conn.execute(
             """UPDATE generator_accounts
-               SET quota_blocked = TRUE, quota_blocked_at = NOW(), updated_at = NOW()
-               WHERE id = %s""",
+               SET quota_failures = quota_failures + 1,
+                   quota_blocked = (quota_failures + 1 >= 2),
+                   quota_blocked_at = CASE WHEN quota_failures + 1 >= 2 THEN NOW() ELSE NULL END,
+                   updated_at = NOW()
+               WHERE id = %s
+               RETURNING quota_failures""",
             (account_id,),
-        )
+        ).fetchone()
+    return int(row["quota_failures"]) if row else 2
 
 
 def _is_quota_exhaustion_error(error: Exception) -> bool:
@@ -1135,7 +1128,15 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
         raise
     except Exception as exc:
         if active_account and _is_quota_exhaustion_error(exc):
-            _mark_generator_quota_exhausted(active_account["id"])
+            quota_failures = _register_generator_quota_failure(active_account["id"])
+            if quota_failures < 2:
+                raise HTTPException(
+                    status_code=409,
+                    detail=("У этого аккаунта не хватило ZeroGPU-квоты для выбранного разрешения. "
+                            "Уменьши ширину и высоту изображения и повтори генерацию. "
+                            "Если квоты снова не хватит, Huggi автоматически переключится на следующий аккаунт.")
+                ) from None
+            # The same account has now failed twice; skip it and retry with the next account.
             return generate_image(payload, x_huggi_key)
         raise HTTPException(status_code=502, detail=f"Ошибка генерации Krea 2: {str(exc)}") from None
 
@@ -1363,7 +1364,7 @@ def list_generator_accounts(x_huggi_key: Optional[str] = Header(default=None)):
         _ensure_accounts_table()
         with _accounts_db_connection() as conn:
             rows = conn.execute(
-                """SELECT id, label, hf_username, successful_generations, quota_blocked, created_at, updated_at
+                """SELECT id, label, hf_username, successful_generations, quota_failures, quota_blocked, created_at, updated_at
                    FROM generator_accounts ORDER BY id"""
             ).fetchall()
         limit = _generation_limit()
@@ -1405,7 +1406,7 @@ def unblock_generator_account(account_id: int, x_huggi_key: Optional[str] = Head
         with _accounts_db_connection() as conn:
             row = conn.execute(
                 """UPDATE generator_accounts SET quota_blocked = FALSE, quota_blocked_at = NULL,
-                   successful_generations = 0, updated_at = NOW()
+                   quota_failures = 0, successful_generations = 0, updated_at = NOW()
                    WHERE id = %s RETURNING id""",
                 (account_id,),
             ).fetchone()

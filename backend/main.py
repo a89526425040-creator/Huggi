@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from huggingface_hub import HfApi, hf_hub_url
 
 # Generator-account vault: credentials are encrypted at rest in Render PostgreSQL.
-# On quota errors, ask for one lower-resolution retry before moving to the next saved account.
+# Quota errors never permanently disable a saved account.
 def _accounts_db_connection():
     import psycopg
     from psycopg.rows import dict_row
@@ -49,12 +49,11 @@ def _ensure_accounts_table():
         conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS quota_blocked BOOLEAN NOT NULL DEFAULT FALSE")
         conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS quota_blocked_at TIMESTAMPTZ")
         conn.execute("ALTER TABLE generator_accounts ADD COLUMN IF NOT EXISTS quota_failures INTEGER NOT NULL DEFAULT 0")
-        # Clear legacy one-hour quota blocks once; new blocks are only created after two
-        # consecutive quota failures for the same account.
+        # Remove any legacy persistent quota blocks. Quota exhaustion is a
+        # temporary service limit, not a reason to disable an account forever.
         conn.execute("""UPDATE generator_accounts
                         SET quota_blocked = FALSE, quota_blocked_at = NULL
-                        WHERE quota_blocked = TRUE AND quota_failures = 0""")
-        conn.execute("UPDATE generator_accounts SET quota_blocked_at = updated_at WHERE quota_blocked = TRUE AND quota_blocked_at IS NULL")
+                        WHERE quota_blocked = TRUE""")
 
 
 def _generation_limit():
@@ -66,23 +65,23 @@ def _generation_limit():
 
 
 def _get_active_generator_account():
-    """Select the first eligible account; quota-blocked accounts stay skipped until manually unblocked."""
+    """Select an account without excluding it because of a previous quota error."""
     _ensure_accounts_table()
     limit = _generation_limit()
     with _accounts_db_connection() as conn:
         row = conn.execute(
             """SELECT id, label, hf_username, token_ciphertext, successful_generations
                FROM generator_accounts
-               WHERE successful_generations < %s AND quota_blocked = FALSE
+               WHERE successful_generations < %s
                ORDER BY id LIMIT 1""",
             (limit,),
         ).fetchone()
         if not row:
-            # Every available account completed its batch: start the sequence again.
-            conn.execute("UPDATE generator_accounts SET successful_generations = 0, updated_at = NOW() WHERE quota_blocked = FALSE")
+            # Every saved account completed its generation batch: start again.
+            conn.execute("UPDATE generator_accounts SET successful_generations = 0, updated_at = NOW()")
             row = conn.execute(
                 """SELECT id, label, hf_username, token_ciphertext, successful_generations
-                   FROM generator_accounts WHERE quota_blocked = FALSE ORDER BY id LIMIT 1"""
+                   FROM generator_accounts ORDER BY id LIMIT 1"""
             ).fetchone()
     if row:
         row["token"] = _token_cipher().decrypt(row["token_ciphertext"].encode("ascii")).decode("utf-8")
@@ -90,19 +89,19 @@ def _get_active_generator_account():
 
 
 def _register_generator_quota_failure(account_id: int) -> int:
-    """Count quota failures for this account; block it only on the second failure."""
+    """Record a quota error for diagnostics without disabling the account."""
     with _accounts_db_connection() as conn:
         row = conn.execute(
             """UPDATE generator_accounts
                SET quota_failures = quota_failures + 1,
-                   quota_blocked = (quota_failures + 1 >= 2),
-                   quota_blocked_at = CASE WHEN quota_failures + 1 >= 2 THEN NOW() ELSE NULL END,
+                   quota_blocked = FALSE,
+                   quota_blocked_at = NULL,
                    updated_at = NOW()
                WHERE id = %s
                RETURNING quota_failures""",
             (account_id,),
         ).fetchone()
-    return int(row["quota_failures"]) if row else 2
+    return int(row["quota_failures"]) if row else 0
 
 
 def _is_quota_exhaustion_error(error: Exception) -> bool:
@@ -247,8 +246,7 @@ def _resolve_space_base(raw_url: Optional[str] = None) -> str:
     if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443):
         raise HTTPException(status_code=400, detail="Используй HTTPS-ссылку на Hugging Face Space")
     host = (parsed.hostname or "").lower()
-    if host.endswith(".hf.space") and host.count(".") >= 2:
-        if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+    if host.endswith(".hf.space") and host.count(".") >= 2:        if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
             raise HTTPException(status_code=400, detail="Для прямой ссылки hf.space укажи только адрес Space без дополнительных путей")
         return "https://" + host
     if host == "huggingface.co":
@@ -497,8 +495,7 @@ def _fetch_gemini_models(api_key: str):
 
     models = []
     page_token = None
-    try:
-        for _ in range(10):
+    try:        for _ in range(10):
             params = {"pageSize": "1000"}
             if page_token:
                 params["pageToken"] = page_token
@@ -675,11 +672,6 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
 
     require_app_key(x_huggi_key)
     active_account = _get_active_generator_account()
-    if active_account is None:
-        with _accounts_db_connection() as conn:
-            saved_count = conn.execute("SELECT COUNT(*) AS n FROM generator_accounts").fetchone()["n"]
-        if saved_count:
-            raise HTTPException(status_code=503, detail="Все аккаунты генерации заблокированы из-за исчерпанной квоты. После восстановления платной квоты разблокируйте аккаунт.")
     token = active_account["token"] if active_account else os.getenv("HF_GENERATOR_TOKEN")
     if not token:
         raise HTTPException(status_code=503, detail="Generator account token is not configured")
@@ -747,8 +739,7 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
     # The 43 positional values below follow the live /_generate_wrapper schema.
     data = [
         "text2image",                         # 0 mode
-        prompt,                               # 1 prompt
-        "",                                   # 2 edit instruction
+        prompt,                               # 1 prompt        "",                                   # 2 edit instruction
         None,                                 # 3 primary image
         None,                                 # 4 optional second image
         width,                                # 5 width
@@ -997,8 +988,7 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
                 if str(component.get("type") or "").lower() != "html" or output_index >= len(output_data):
                     continue
                 html_value = output_data[output_index]
-                if not isinstance(html_value, str):
-                    continue
+                if not isinstance(html_value, str):                    continue
                 html_output_samples.append({
                     "index": output_index,
                     "component_id": component_id,
@@ -1129,16 +1119,13 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
         raise
     except Exception as exc:
         if active_account and _is_quota_exhaustion_error(exc):
-            quota_failures = _register_generator_quota_failure(active_account["id"])
-            if quota_failures < 2:
-                raise HTTPException(
-                    status_code=409,
-                    detail=("У этого аккаунта не хватило ZeroGPU-квоты для выбранного разрешения. "
-                            "Уменьши ширину и высоту изображения и повтори генерацию. "
-                            "Если квоты снова не хватит, Huggi автоматически переключится на следующий аккаунт.")
-                ) from None
-            # The same account has now failed twice; skip it and retry with the next account.
-            return generate_image(payload, x_huggi_key)
+            _register_generator_quota_failure(active_account["id"])
+            raise HTTPException(
+                status_code=409,
+                detail=("У выбранного аккаунта сейчас недостаточно ZeroGPU-квоты для генерации. "
+                        "Уменьши ширину и высоту изображения или дождись восстановления квоты, "
+                        "затем повтори попытку.")
+            ) from None
         raise HTTPException(status_code=502, detail=f"Ошибка генерации Krea 2: {str(exc)}") from None
 
 
@@ -1247,8 +1234,7 @@ def resolve_lora_link(payload: LoraLinkRequest, x_huggi_key: Optional[str] = Hea
             raise HTTPException(status_code=404, detail="Файл не найден в указанной версии репозитория")
         return {
             "id": info.id,
-            "name": info.id.split("/", 1)[-1],
-            "url": f"https://huggingface.co/{info.id}",
+            "name": info.id.split("/", 1)[-1],            "url": f"https://huggingface.co/{info.id}",
             "files": [{
                 "filename": filename,
                 "download_url": hf_hub_url(repo_id=info.id, filename=filename, revision=revision),
@@ -1371,7 +1357,7 @@ def list_generator_accounts(x_huggi_key: Optional[str] = Header(default=None)):
         limit = _generation_limit()
         for row in rows:
             row["generation_limit"] = limit
-            row["active"] = row["successful_generations"] < limit and not row["quota_blocked"]
+            row["active"] = row["successful_generations"] < limit
         return {"ok": True, "count": len(rows), "generation_limit": limit, "accounts": rows}
     except HTTPException:
         raise

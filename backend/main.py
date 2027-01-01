@@ -246,7 +246,8 @@ def _resolve_space_base(raw_url: Optional[str] = None) -> str:
     if parsed.scheme != "https" or parsed.username or parsed.password or parsed.port not in (None, 443):
         raise HTTPException(status_code=400, detail="Используй HTTPS-ссылку на Hugging Face Space")
     host = (parsed.hostname or "").lower()
-    if host.endswith(".hf.space") and host.count(".") >= 2:        if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+    if host.endswith(".hf.space") and host.count(".") >= 2:
+        if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
             raise HTTPException(status_code=400, detail="Для прямой ссылки hf.space укажи только адрес Space без дополнительных путей")
         return "https://" + host
     if host == "huggingface.co":
@@ -495,7 +496,8 @@ def _fetch_gemini_models(api_key: str):
 
     models = []
     page_token = None
-    try:        for _ in range(10):
+    try:
+        for _ in range(10):
             params = {"pageSize": "1000"}
             if page_token:
                 params["pageToken"] = page_token
@@ -739,7 +741,8 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
     # The 43 positional values below follow the live /_generate_wrapper schema.
     data = [
         "text2image",                         # 0 mode
-        prompt,                               # 1 prompt        "",                                   # 2 edit instruction
+        prompt,                               # 1 prompt
+        "",                                   # 2 edit instruction
         None,                                 # 3 primary image
         None,                                 # 4 optional second image
         width,                                # 5 width
@@ -988,7 +991,8 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
                 if str(component.get("type") or "").lower() != "html" or output_index >= len(output_data):
                     continue
                 html_value = output_data[output_index]
-                if not isinstance(html_value, str):                    continue
+                if not isinstance(html_value, str):
+                    continue
                 html_output_samples.append({
                     "index": output_index,
                     "component_id": component_id,
@@ -1234,7 +1238,8 @@ def resolve_lora_link(payload: LoraLinkRequest, x_huggi_key: Optional[str] = Hea
             raise HTTPException(status_code=404, detail="Файл не найден в указанной версии репозитория")
         return {
             "id": info.id,
-            "name": info.id.split("/", 1)[-1],            "url": f"https://huggingface.co/{info.id}",
+            "name": info.id.split("/", 1)[-1],
+            "url": f"https://huggingface.co/{info.id}",
             "files": [{
                 "filename": filename,
                 "download_url": hf_hub_url(repo_id=info.id, filename=filename, revision=revision),

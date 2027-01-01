@@ -802,7 +802,7 @@ def _generate_image_impl(payload: GenerateRequest, x_huggi_key: Optional[str] = 
         generation_dependency = next(
             (
                 dep for dep in dependencies
-                if str(dep.get("api_name") or "").strip("/").lower() == target_endpoint
+                if str(dep.get("api_name") or "").strip("/").lower().lstrip("_") == target_endpoint
             ),
             None,
         )
